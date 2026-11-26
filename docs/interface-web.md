@@ -71,6 +71,7 @@ registros anteriores; não é necessário recriar análises ou verificações.
 | Histórico | Todas as execuções importadas, busca e filtros por data da análise e presença de candidatos. |
 | Ocorrências | Eventos de imobilidade; revisão humana com status e observações persistidos. |
 | Relatórios | Totais por período, eventos revisados, exportação consolidada CSV e download de CSV/JSON originais. |
+| Sobre | Explicação do fluxo de análise, significado dos resultados, verificação humana, histórico local e detalhes técnicos opcionais. |
 | Configurações | Local das fotos e disponibilidade do sistema, sem controles técnicos. |
 
 O seletor no topo define a execução usada na visão geral e no visualizador.

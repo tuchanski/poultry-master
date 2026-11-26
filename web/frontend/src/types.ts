@@ -130,4 +130,5 @@ export type Page =
   | "history"
   | "occurrences"
   | "reports"
+  | "about"
   | "settings";

@@ -13,6 +13,7 @@ import {
   Menu,
   X,
   CircleHelp,
+  Info,
   Check,
   LoaderCircle,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { Badge, Empty, ErrorBox, Loading, Toast, Panel } from "./components";
 import Dashboard from "./Dashboard";
 import Viewer from "./Viewer";
 import NewAnalysis from "./NewAnalysis";
+import About from "./About";
 import { useModal } from "./useModal";
 import {
   History,
@@ -39,6 +41,7 @@ const nav: { id: Page; label: string; icon: typeof Bird }[] = [
   { id: "history", label: "Histórico", icon: HistoryIcon },
   { id: "occurrences", label: "Ocorrências", icon: TriangleAlert },
   { id: "reports", label: "Relatórios", icon: ChartNoAxesCombined },
+  { id: "about", label: "Sobre", icon: Info },
   { id: "settings", label: "Configurações", icon: SettingsIcon },
 ];
 function initialPage(): Page {
@@ -162,6 +165,7 @@ function Workspace({
   const pending = selectedEvents.filter((e) => e.status === "pending").length;
 
   function content() {
+    if (page === "about") return <About navigate={navigate} />;
     if (page === "new")
       return (
         <NewAnalysis
@@ -322,22 +326,24 @@ function Workspace({
         <div className="sidebar-kicker">MONITORAMENTO AVÍCOLA</div>
         <div className="nav-section-label">ESPAÇO DE TRABALHO</div>
         <nav aria-label="Navegação principal">
-          {nav.slice(0, 6).map((item) => (
-            <button
-              className={`nav-item ${page === item.id ? "selected" : ""}`}
-              aria-current={page === item.id ? "page" : undefined}
-              key={item.id}
-              onClick={() => navigate(item.id)}
-            >
-              <item.icon size={19} />
-              <span>{item.label}</span>
-              {item.id === "occurrences" && pending > 0 ? (
-                <span className="nav-count">{pending}</span>
-              ) : page === item.id ? (
-                <span className="nav-active-marker" />
-              ) : null}
-            </button>
-          ))}
+          {nav
+            .filter((item) => item.id !== "settings")
+            .map((item) => (
+              <button
+                className={`nav-item ${page === item.id ? "selected" : ""}`}
+                aria-current={page === item.id ? "page" : undefined}
+                key={item.id}
+                onClick={() => navigate(item.id)}
+              >
+                <item.icon size={19} />
+                <span>{item.label}</span>
+                {item.id === "occurrences" && pending > 0 ? (
+                  <span className="nav-count">{pending}</span>
+                ) : page === item.id ? (
+                  <span className="nav-active-marker" />
+                ) : null}
+              </button>
+            ))}
         </nav>
         <div className="sidebar-bottom">
           <button

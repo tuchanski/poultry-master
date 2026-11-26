@@ -7,10 +7,11 @@ import { ROOT, DATA, db, importReport } from "./store.js";
 
 export const parameters = z.object({
   name: z.string().trim().min(1).max(100).default("Nova sequência"),
-  stationaryMinutes: z.coerce.number().min(0.1).max(120).default(15),
-  roiTop: z.coerce.number().min(0).max(0.95).default(0.4),
-  confidence: z.coerce.number().min(0.05).max(0.95).default(0.25),
-  intervalSeconds: z.coerce.number().min(1).max(3600).default(30),
+  captureIntervalSeconds: z.coerce.number().min(1).max(3600).optional(),
+  stationaryMinutes: z.never().optional(),
+  roiTop: z.never().optional(),
+  confidence: z.never().optional(),
+  intervalSeconds: z.never().optional(),
   startTimestamp: z.string().optional(),
 });
 export type Parameters = z.infer<typeof parameters>;
@@ -25,17 +26,15 @@ export const python =
 const bridge = path.join(ROOT, "web/backend/python/bridge.py");
 let running: { id: string; child: ChildProcess } | null = null;
 
-export function validateImages(
-  files: string[],
-): Promise<{ width: number; height: number }[]> {
+function pythonJson<T>(command: string, input: unknown): Promise<T> {
   return new Promise((resolve, reject) => {
-    const child = spawn(python, [bridge, "validate"], {
+    const child = spawn(python, [bridge, command], {
       cwd: ROOT,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "",
       stderr = "";
-    child.stdin!.end(JSON.stringify(files));
+    child.stdin!.end(JSON.stringify(input));
     child.stdout!.on("data", (chunk) => {
       stdout += chunk;
     });
@@ -44,7 +43,9 @@ export function validateImages(
     });
     const timer = setTimeout(() => {
       child.kill();
-      reject(new Error("A validação das imagens excedeu o tempo limite."));
+      reject(
+        new Error("O sistema de análise demorou a responder. Tente novamente."),
+      );
     }, 120_000);
     child.on("error", (e) => {
       clearTimeout(timer);
@@ -52,14 +53,28 @@ export function validateImages(
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code !== 0) return reject(new Error(stderr || "Imagem inválida."));
+      if (code !== 0)
+        return reject(
+          new Error(stderr || "Não foi possível preparar a análise."),
+        );
       try {
         resolve(JSON.parse(stdout));
       } catch {
-        reject(new Error("Resposta inválida na validação das imagens."));
+        reject(
+          new Error("Não foi possível ler a resposta do sistema de análise."),
+        );
       }
     });
   });
+}
+export function validateImages(files: string[]) {
+  return pythonJson<{ width: number; height: number }[]>("validate", files);
+}
+export function pipelineDefaults() {
+  return pythonJson<{
+    stationary_minutes: number;
+    nominal_interval_seconds: number;
+  }>("defaults", null);
 }
 export function isBusy() {
   return running !== null;

@@ -38,17 +38,40 @@ ou copie os resultados existentes para `outputs/` e clique em Importar resultado
 locais no Histórico. Arquivos estáticos são servidos pelo próprio Express no
 modo de produção.
 
+## Login e conta do administrador
+
+No primeiro acesso, a aplicação apresenta o cadastro do administrador. Informe
+nome, e-mail e uma senha de pelo menos 12 caracteres. Não há credenciais padrão
+nem cadastro público de contas adicionais depois que o administrador é criado.
+
+Nos acessos seguintes, entre com o e-mail e a senha cadastrados. O nome exibido
+no painel vem dessa conta. Use **Sair** na barra lateral para encerrar a sessão.
+Em **Configurações → Minha conta**, é possível trocar a senha informando a atual.
+A troca invalida as demais sessões. Não há recuperação automática por e-mail.
+
+Senhas são armazenadas com salt aleatório e derivação scrypt. As sessões usam
+tokens aleatórios em cookies HttpOnly e SameSite=Strict; o banco armazena apenas
+o hash do token. A sessão dura oito horas e continua válida após reiniciar o
+servidor. Tentativas repetidas de senha são limitadas por quinze minutos,
+inclusive após reinícios. O aplicativo continua restrito ao endereço local.
+
+A API protege também imagens, recortes, uploads e exportações. Apenas a página
+de acesso, seus recursos estáticos, as rotas de autenticação e o indicador
+mínimo de disponibilidade ficam acessíveis sem login. Respostas da API usam
+`Cache-Control: no-store`. O banco local guarda contas e sessões junto aos
+registros anteriores; não é necessário recriar análises ou verificações.
+
 ## Páginas e dados
 
 | Página | Comportamento |
 | --- | --- |
 | Visão geral | Métricas da execução selecionada, último quadro, evolução das detecções e candidatos. |
-| Nova análise | Lotes locais ou upload, parâmetros da sequência, progresso do Python e cancelamento. |
-| Visualizador | Imagem original com caixas SVG, seleção e recorte, filtros, identificadores, ROI, comparação, zoom e reprodução temporal. |
+| Nova análise | Lotes locais ou upload, ajustes automáticos, andamento da análise e cancelamento. |
+| Visualizador | Imagem original com caixas SVG, seleção e recorte, filtros, identificadores, comparação, zoom e reprodução temporal. |
 | Histórico | Todas as execuções importadas, busca e filtros por data da análise e presença de candidatos. |
 | Ocorrências | Eventos de imobilidade; revisão humana com status e observações persistidos. |
 | Relatórios | Totais por período, eventos revisados, exportação consolidada CSV e download de CSV/JSON originais. |
-| Configurações | Pasta principal das capturas e disponibilidade dos arquivos do ambiente Python/detector. |
+| Configurações | Local das fotos e disponibilidade do sistema, sem controles técnicos. |
 
 O seletor no topo define a execução usada na visão geral e no visualizador.
 Na central de ocorrências, pode-se alternar entre essa execução e todo o
@@ -88,11 +111,24 @@ quantidade real de imagens processadas na detecção e na geração de anotaçõ
 Não há percentual inventado de classificação. Carregamento do modelo e
 associação temporal têm indicadores indeterminados até a conclusão.
 
-Parâmetros expostos: nome, limiar de imobilidade, limite superior do ROI,
-confiança mínima do detector e intervalo nominal. CPU é usada pela interface.
-Os demais parâmetros temporais mantêm os padrões do pipeline, incluindo a
-separação em sessões após pausas maiores que três minutos. Ajustes de ROI e
-confiança de uma nova análise não alteram relatórios anteriores.
+A interface do administrador pede apenas o nome e as fotos da análise. Área
+monitorada, limiar de imobilidade, confiança, dispositivo e demais critérios vêm
+automaticamente do `config.json`, usado também pelo comando Python. Não há
+controles de ROI, confiança ou parâmetros temporais na interface.
+
+A seção `sequence` contém `roi`, `stationary_minutes` e
+`nominal_interval_seconds`, além de permitir os demais nomes usados pelo Python.
+A configuração de referência mantém a área `0,0.40,1,1`, 15 minutos e 30 segundos.
+`inference` define os ajustes do detector, incluindo dispositivo e confiança.
+O backend rejeita tentativas de substituir esses critérios pelo navegador.
+Pelo terminal, opções explícitas continuam disponíveis para uso técnico.
+
+Em uploads sem horário nos nomes, a interface pede o horário da primeira foto
+e o tempo real entre as fotos. Esse intervalo é apenas informação da câmera
+para construir os horários, separado do intervalo nominal do algoritmo. Ele
+começa preenchido com o padrão Python e deve ser confirmado pelo operador.
+Os nomes técnicos das análises importadas são apresentados de forma simples;
+os identificadores e arquivos originais continuam preservados.
 
 Uploads aceitam:
 
@@ -112,14 +148,14 @@ concluída. Reiniciar o servidor marca trabalhos interrompidos como falhos.
 
 | Local | Conteúdo |
 | --- | --- |
-| `web/.local/poultry.sqlite` | Análises importadas, ocorrências, configurações e trabalhos. |
+| `web/.local/poultry.sqlite` | Conta do administrador, sessões, análises, ocorrências, configurações e trabalhos. |
 | `web/.local/uploads/` | Imagens enviadas e manifestos gerados. |
 | `web/.local/jobs/` | Parâmetros enviados ao adaptador Python. |
 | `outputs/web-<uuid>/` | Imagens anotadas, `tracks.csv` e `report.json` de novas análises. |
 
 Essas pastas, dependências e builds estão no `.gitignore`. Não remova uploads
 ou resultados enquanto quiser acessá-los no histórico. Não há exclusão pela
-interface nem autenticação; a aplicação foi projetada para uso local.
+interface. A aplicação usa autenticação e foi projetada para uso local.
 
 Variáveis opcionais:
 

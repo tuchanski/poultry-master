@@ -3441,3 +3441,120 @@ td .text-button {
     scroll-behavior: auto !important;
   }
 }
+
+.auth-shell {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  background: var(--paper);
+}
+.auth-card {
+  width: 100%;
+  max-width: 465px;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  padding: 32px;
+}
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 32px;
+}
+.auth-brand strong {
+  font-size: 19px;
+  letter-spacing: -0.5px;
+}
+.auth-card h1 {
+  font-size: 28px;
+  letter-spacing: -1px;
+  line-height: 1.2;
+}
+.auth-description {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 12px 0 26px;
+}
+.auth-card .field {
+  font-size: 14px;
+  margin-bottom: 20px;
+}
+.auth-card .field input {
+  font-size: 16px;
+  min-height: 46px;
+}
+.auth-card .button {
+  min-height: 46px;
+  font-size: 14px;
+}
+.auth-card fieldset,
+.account-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.password-input {
+  display: flex;
+  align-items: center;
+  border: 1px solid #afb99c;
+  background: var(--card);
+}
+.field .password-input input {
+  border: 0;
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+  background: transparent;
+}
+.password-input .icon-btn {
+  width: 38px;
+  margin-right: 4px;
+}
+.password-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: -3px 0 22px;
+}
+.auth-session-notice {
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 12px;
+  border: 1px solid #d2bd74;
+  background: #fff2c3;
+  margin-bottom: 20px;
+}
+.account-form .field {
+  font-size: 13px;
+}
+.sidebar {
+  overflow-y: auto;
+}
+.operator > div:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.operator strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 25px 21px;
+  }
+  .auth-brand {
+    gap: 12px;
+  }
+  .auth-brand strong {
+    font-size: 17px;
+  }
+  .auth-card h1 {
+    font-size: 25px;
+  }
+}

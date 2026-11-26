@@ -8,6 +8,11 @@ export interface Summary {
   tracks_lost: number;
   warning: string;
 }
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+}
 export interface Analysis {
   id: string;
   name: string;
@@ -92,6 +97,10 @@ export interface Dataset {
   name: string;
   count: number;
   thumbnail: string;
+}
+export interface AnalysisDefaults {
+  captureIntervalSeconds: number;
+  stationaryMinutes: number;
 }
 export interface Job {
   id: string;

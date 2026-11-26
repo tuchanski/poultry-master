@@ -19,14 +19,14 @@ import {
 import { api, useApi, number, date } from "./api";
 import { Panel, Badge, Empty, Loading, ErrorBox } from "./components";
 import { PageHeading } from "./ReviewPages";
-import type { Dataset, Job } from "./types";
+import type { Dataset, Job, AnalysisDefaults } from "./types";
 
 const stages = [
-  { key: "validating", name: "Validar capturas", icon: FileCheck2 },
-  { key: "loading_model", name: "Carregar detector", icon: Cpu },
-  { key: "detecting", name: "Detectar e contar aves", icon: ScanLine },
-  { key: "tracking", name: "Associar trajetórias", icon: Route },
-  { key: "annotating", name: "Gerar imagens e métricas", icon: Images },
+  { key: "validating", name: "Conferir fotos", icon: FileCheck2 },
+  { key: "loading_model", name: "Preparar análise", icon: Cpu },
+  { key: "detecting", name: "Identificar aves", icon: ScanLine },
+  { key: "tracking", name: "Comparar as fotos", icon: Route },
+  { key: "annotating", name: "Preparar resultados", icon: Images },
   { key: "completed", name: "Salvar resultados", icon: Check },
 ];
 const stageIndex = (job: Job) =>
@@ -50,13 +50,11 @@ export default function NewAnalysis({
   notify: Notify;
 }) {
   const datasets = useApi<Dataset[]>("/datasets", []);
+  const presets = useApi<AnalysisDefaults | null>("/analysis-defaults", null);
   const [source, setSource] = useState<"local" | "upload">("local");
   const [datasetId, setDatasetId] = useState("");
   const [name, setName] = useState("Nova sequência");
-  const [stationary, setStationary] = useState(15),
-    [roi, setRoi] = useState(0.4),
-    [confidence, setConfidence] = useState(0.25),
-    [interval, setIntervalValue] = useState(30);
+  const [captureInterval, setCaptureInterval] = useState<number | undefined>();
   const [start, setStart] = useState("");
   const [files, setFiles] = useState<File[]>([]),
     [previews, setPreviews] = useState<string[]>([]);
@@ -114,10 +112,10 @@ export default function NewAnalysis({
     try {
       const config = {
         name,
-        stationaryMinutes: stationary,
-        roiTop: roi,
-        confidence,
-        intervalSeconds: interval,
+        captureIntervalSeconds:
+          source === "upload" && !validTimestamps
+            ? (captureInterval ?? presets.data?.captureIntervalSeconds)
+            : undefined,
         startTimestamp: start ? new Date(start).toISOString() : undefined,
       };
       let result: { id: string };
@@ -145,7 +143,9 @@ export default function NewAnalysis({
       }
       setJobId(result.id);
       refreshJobs();
-      notify("Análise iniciada no pipeline Python.");
+      notify(
+        "Análise iniciada. Você pode acompanhar o andamento nesta página.",
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -165,9 +165,8 @@ export default function NewAnalysis({
   return (
     <>
       <PageHeading
-        eyebrow="UMA NOVA LEITURA DO GALPÃO"
-        title="Da captura à atenção."
-        description="Escolha fotos da mesma câmera e acompanhe a análise sequencial real."
+        title="Nova análise"
+        description="Selecione as fotos da câmera para iniciar o monitoramento."
       />
       <div className="new-grid">
         <div className="new-main">
@@ -208,7 +207,9 @@ export default function NewAnalysis({
                       <img src={d.thumbnail} alt={`Prévia do lote ${d.name}`} />
                       <div>
                         <strong>{d.name}</strong>
-                        <span>{number(d.count)} capturas com timestamp</span>
+                        <span>
+                          {number(d.count)} fotos com horário registrado
+                        </span>
                       </div>
                       <span className="radio-mark">
                         {datasetId === d.id && <Check size={14} />}
@@ -298,20 +299,43 @@ export default function NewAnalysis({
                         das capturas.
                       </div>
                     ) : (
-                      <label className="field">
-                        Horário da primeira captura
-                        <input
-                          required
-                          type="datetime-local"
-                          value={start}
-                          onChange={(e) => setStart(e.target.value)}
-                        />
-                        <small>
-                          Horário local do navegador. A ordem natural dos nomes
-                          e o intervalo informado definem os próximos horários.
-                          Use o intervalo real de captura.
-                        </small>
-                      </label>
+                      <div className="capture-times">
+                        <label className="field">
+                          Quando a primeira foto foi tirada?
+                          <input
+                            required
+                            type="datetime-local"
+                            value={start}
+                            onChange={(e) => setStart(e.target.value)}
+                          />
+                        </label>
+                        <label className="field">
+                          Tempo entre as fotos (segundos)
+                          <input
+                            required
+                            type="number"
+                            min={1}
+                            max={3600}
+                            value={
+                              captureInterval ??
+                              presets.data?.captureIntervalSeconds ??
+                              ""
+                            }
+                            onChange={(e) =>
+                              setCaptureInterval(
+                                e.target.value
+                                  ? Number(e.target.value)
+                                  : undefined,
+                              )
+                            }
+                          />
+                          <small>
+                            Como estas fotos não têm horário no nome, confirme o
+                            intervalo usado pela câmera. Isso serve apenas para
+                            registrar quando cada foto foi tirada.
+                          </small>
+                        </label>
+                      </div>
                     )}
                   </>
                 )}
@@ -327,8 +351,8 @@ export default function NewAnalysis({
                   : current.status === "failed"
                     ? "A análise precisa de atenção."
                     : current.status === "cancelled"
-                      ? "Execução cancelada."
-                      : "O pipeline está trabalhando."
+                      ? "Análise cancelada."
+                      : "Analisando as fotos do galpão."
               }
               subtitle={current.name}
               action={
@@ -406,14 +430,14 @@ export default function NewAnalysis({
                       </span>
                     </div>
                     <p className="small muted">
-                      Contadores informados pelo Python. O tempo de
-                      processamento varia com o lote e o computador.
+                      O andamento é atualizado conforme as fotos são analisadas.
+                      O tempo de processamento depende da quantidade de fotos.
                     </p>
                     <button
                       className="button secondary"
                       onClick={() => cancel(current.id)}
                     >
-                      <Ban size={16} /> Cancelar execução
+                      <Ban size={16} /> Cancelar análise
                     </button>
                   </>
                 )}
@@ -432,8 +456,8 @@ export default function NewAnalysis({
         </div>
         <aside className="new-aside">
           <Panel
-            title="Ajustes da análise"
-            subtitle="Parâmetros para esta execução"
+            title="Iniciar monitoramento"
+            subtitle="Configuração automática"
           >
             <div className="analysis-form">
               <label className="field">
@@ -445,64 +469,26 @@ export default function NewAnalysis({
                   required
                 />
               </label>
-              <label className="field">
-                Tempo mínimo de imobilidade
-                <div className="input-unit">
-                  <input
-                    type="number"
-                    min={0.1}
-                    max={120}
-                    step={0.5}
-                    value={stationary}
-                    onChange={(e) => setStationary(Number(e.target.value))}
-                  />
-                  <span>minutos</span>
-                </div>
-                <small>Tempo aparente parado para gerar um candidato.</small>
-              </label>
-              <label className="field">
-                Região analisada{" "}
-                <strong>{Math.round((1 - roi) * 100)}% inferiores</strong>
-                <input
-                  type="range"
-                  min="0"
-                  max=".95"
-                  step=".05"
-                  value={roi}
-                  onChange={(e) => setRoi(Number(e.target.value))}
-                />
-                <small>
-                  Exclui os {Math.round(roi * 100)}% superiores. O detector
-                  ainda vê a imagem inteira.
-                </small>
-              </label>
-              <label className="field">
-                Confiança mínima do detector
-                <div className="range-label">
-                  <input
-                    type="range"
-                    min=".05"
-                    max=".95"
-                    step=".05"
-                    value={confidence}
-                    onChange={(e) => setConfidence(Number(e.target.value))}
-                  />
-                  <strong>{Math.round(confidence * 100)}%</strong>
-                </div>
-              </label>
-              <label className="field">
-                Intervalo nominal entre capturas
-                <div className="input-unit">
-                  <input
-                    type="number"
-                    min={1}
-                    max={3600}
-                    value={interval}
-                    onChange={(e) => setIntervalValue(Number(e.target.value))}
-                  />
-                  <span>segundos</span>
-                </div>
-              </label>
+              <div className="inline-notice">
+                <Check size={17} />
+                <span>
+                  Os ajustes de monitoramento já estão definidos. Basta escolher
+                  as fotos e iniciar.
+                </span>
+              </div>
+              {presets.loading ? (
+                <Loading text="Preparando os ajustes automáticos…" />
+              ) : presets.error ? (
+                <ErrorBox message={presets.error} retry={presets.refresh} />
+              ) : (
+                presets.data && (
+                  <p className="small muted">
+                    O sistema sinaliza imobilidade aparente a partir de{" "}
+                    {presets.data.stationaryMinutes.toLocaleString("pt-BR")}{" "}
+                    minutos nas fotos analisadas.
+                  </p>
+                )
+              )}
               <div className="analysis-total">
                 <span>Capturas selecionadas</span>
                 <strong>{number(total)}</strong>
@@ -510,7 +496,14 @@ export default function NewAnalysis({
               {error && <ErrorBox message={error} />}
               <button
                 className="button primary full-width"
-                disabled={submitting || !!active || !total || !name.trim()}
+                disabled={
+                  submitting ||
+                  !!active ||
+                  !total ||
+                  !name.trim() ||
+                  presets.loading ||
+                  !!presets.error
+                }
                 onClick={submit}
               >
                 {submitting ? (
@@ -525,7 +518,7 @@ export default function NewAnalysis({
                     : "Iniciar análise"}
               </button>
               <p className="small muted">
-                <Cpu size={14} /> Inferência real, executada localmente na CPU.
+                <Check size={14} /> As fotos serão analisadas neste computador.
               </p>
             </div>
           </Panel>
@@ -533,23 +526,23 @@ export default function NewAnalysis({
             <TriangleAlert size={22} />
             <h3>O que será analisado?</h3>
             <p>
-              Detecção de aves, contagem por captura, associação das caixas e
-              estimativa de imobilidade.
+              O sistema compara as fotos, conta as aves visíveis e destaca
+              sinais de pouca movimentação.
             </p>
             <p>
-              O classificador de saúde não participa deste fluxo. Os recortes
-              ficam disponíveis para revisão no visualizador.
+              Um sinal de imobilidade precisa ser verificado no galpão. Você
+              poderá ampliar a foto e conferir cada ocorrência.
             </p>
           </div>
         </aside>
       </div>
       {jobs.length > 0 && (
-        <Panel className="recent-jobs" title="Execuções pela interface">
+        <Panel className="recent-jobs" title="Análises recentes">
           <div className="table-scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Execução</th>
+                  <th>Análise</th>
                   <th>Início</th>
                   <th>Status</th>
                   <th>Resultado</th>

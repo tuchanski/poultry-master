@@ -9,15 +9,16 @@ import {
   ChartNoAxesCombined,
   Settings as SettingsIcon,
   ChevronRight,
-  Wheat,
+  LogOut,
   Menu,
   X,
   CircleHelp,
   Check,
   LoaderCircle,
 } from "lucide-react";
-import { api, useApi, date } from "./api";
-import type { Analysis, Detail, Occurrence, Page, Job } from "./types";
+import { api, useApi, date, analysisLabel } from "./api";
+import type { Analysis, Detail, Occurrence, Page, Job, User } from "./types";
+import { AuthGate } from "./Auth";
 import { Badge, Empty, ErrorBox, Loading, Toast, Panel } from "./components";
 import Dashboard from "./Dashboard";
 import Viewer from "./Viewer";
@@ -46,6 +47,29 @@ function initialPage(): Page {
 }
 
 export default function App() {
+  return (
+    <AuthGate>
+      {(user, signOut) => (
+        <Workspace key={user.id} user={user} onSignOut={signOut} />
+      )}
+    </AuthGate>
+  );
+}
+
+function Workspace({
+  user,
+  onSignOut,
+}: {
+  user: User;
+  onSignOut: () => Promise<void>;
+}) {
+  const [signingOut, setSigningOut] = useState(false);
+  const initials = user.name
+    .split(/\s+/)
+    .map((word) => word[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
   const [page, setPage] = useState<Page>(initialPage);
   const [mobile, setMobile] = useState(false);
   const [selected, setSelected] = useState(
@@ -153,6 +177,7 @@ export default function App() {
     if (page === "settings")
       return (
         <SettingsPage
+          user={user}
           notify={notify}
           onSaved={() => {
             details.refresh();
@@ -191,7 +216,7 @@ export default function App() {
       return (
         <Panel>
           <Empty
-            title="Seu galpão começa aqui."
+            title="Nenhuma análise disponível"
             action={
               <button
                 className="button primary"
@@ -207,7 +232,7 @@ export default function App() {
         </Panel>
       );
     if (details.loading)
-      return <Loading text="Carregando imagens e trajetórias da sequência…" />;
+      return <Loading text="Carregando imagens e registros das fotos…" />;
     if (details.error)
       return <ErrorBox message={details.error} retry={details.refresh} />;
     if (!analysis) return <Loading />;
@@ -215,8 +240,7 @@ export default function App() {
       return (
         <>
           <PageHeading
-            eyebrow="VISÃO COMPUTACIONAL / ANÁLISE SEQUENCIAL"
-            title="Um olhar mais próximo."
+            title="Visualizador de imagens"
             description={`${current?.source || analysis.name} · ${analysis.frames.length} capturas · ${date(analysis.frames[0].timestamp, true)}`}
             action={
               <Badge tone="lime">
@@ -246,9 +270,10 @@ export default function App() {
           <div className="review-banner neutral">
             <TriangleAlert size={20} />
             <p>
-              As caixas representam trajetórias temporárias. Candidatos indicam
-              imobilidade aparente e precisam de verificação humana. A confiança
-              exibida pertence ao detector de aves.
+              As caixas representam acompanhamentos temporários nas fotos. Aves
+              a verificar indicam imobilidade aparente e precisam de verificação
+              humana. As porcentagens indicam a confiança de que há uma ave na
+              marcação.
             </p>
             <button
               className="text-button"
@@ -294,7 +319,7 @@ export default function App() {
             </span>
           </div>
         </a>
-        <div className="sidebar-kicker">TECNOLOGIA A SERVIÇO DO CAMPO</div>
+        <div className="sidebar-kicker">MONITORAMENTO AVÍCOLA</div>
         <div className="nav-section-label">ESPAÇO DE TRABALHO</div>
         <nav aria-label="Navegação principal">
           {nav.slice(0, 6).map((item) => (
@@ -315,16 +340,6 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="field-card">
-            <Wheat size={24} />
-            <strong>
-              Precisão no campo.
-              <br />
-              Cuidado com a criação.
-            </strong>
-            <p>Monitoramento avícola com visão computacional.</p>
-            <span>PROJETO ACADÊMICO / MVP</span>
-          </div>
           <button
             className={`nav-item ${page === "settings" ? "selected" : ""}`}
             onClick={() => navigate("settings")}
@@ -332,11 +347,28 @@ export default function App() {
             <SettingsIcon size={19} />
             <span>Configurações</span>
           </button>
+          <button
+            className="nav-item"
+            disabled={signingOut}
+            onClick={async () => {
+              setSigningOut(true);
+              try {
+                await onSignOut();
+              } catch (error) {
+                notify((error as Error).message, true);
+              } finally {
+                setSigningOut(false);
+              }
+            }}
+          >
+            <LogOut size={19} />
+            <span>{signingOut ? "Saindo…" : "Sair"}</span>
+          </button>
           <div className="operator">
-            <div className="avatar">GT</div>
+            <div className="avatar">{initials}</div>
             <div>
-              <strong>Guilherme Tuchanski</strong>
-              <span>Ambiente local</span>
+              <strong title={user.name}>{user.name}</strong>
+              <span>Administrador</span>
             </div>
             <span className="online-indicator" title="Aplicação local" />
           </div>
@@ -368,18 +400,20 @@ export default function App() {
             >
               <CircleHelp size={19} />
             </button>
-            <div className="avatar top-avatar">GT</div>
+            <div className="avatar top-avatar" title={user.name}>
+              {initials}
+            </div>
           </div>
         </header>
         <div className="workspace-bar">
           <div>
             <span className="workspace-dot" />
-            <strong>GRANJA EXPERIMENTAL</strong>
+            <strong>MONITORAMENTO DA GRANJA</strong>
             <span className="workspace-separator">/</span>
-            <span>Análise sequencial</span>
+            <span>Monitoramento por fotos</span>
           </div>
           <label>
-            <span>EXECUÇÃO</span>
+            <span>ANÁLISE</span>
             <select
               aria-label="Selecionar execução"
               value={selectedId}
@@ -388,7 +422,7 @@ export default function App() {
               {analyses.data.length ? (
                 analyses.data.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name}
+                    {analysisLabel(a.name)} · {date(a.createdAt)}
                   </option>
                 ))
               ) : (
@@ -409,9 +443,9 @@ export default function App() {
         </main>
         <footer className="site-footer">
           <span>
-            POULTRY MASTER <strong> / </strong> AGRICULTURA DE PRECISÃO
+            POULTRY MASTER <strong> / </strong> MONITORAMENTO AVÍCOLA
           </span>
-          <span>Detecção. Observação. Verificação humana.</span>
+          <span>Acesso restrito à administração da granja.</span>
         </footer>
       </div>
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
@@ -429,7 +463,7 @@ export default function App() {
             }}
           >
             <div className="panel-header">
-              <h2 id="help-title">Do galpão à revisão</h2>
+              <h2 id="help-title">Como usar o sistema</h2>
               <button
                 className="icon-btn"
                 aria-label="Fechar ajuda"
@@ -447,8 +481,8 @@ export default function App() {
                   Abra o visualizador e navegue pela sequência de capturas.
                 </li>
                 <li>
-                  Use o filtro Candidatos e selecione uma caixa para ver seu
-                  recorte.
+                  Use o filtro Aves a verificar e selecione uma caixa para ver
+                  seu recorte.
                 </li>
                 <li>
                   Na central de ocorrências, registre a verificação humana.
@@ -458,8 +492,8 @@ export default function App() {
               <div className="review-banner">
                 <TriangleAlert size={20} />
                 <p>
-                  Imobilidade aparente não é diagnóstico de saúde. Os resultados
-                  exibidos vêm do pipeline real.
+                  Pouca movimentação nas fotos pede atenção, mas não confirma
+                  doença ou morte. Confira a situação no galpão.
                 </p>
               </div>
             </div>

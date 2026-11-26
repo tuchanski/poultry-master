@@ -8,10 +8,8 @@ import {
   TriangleAlert,
   CheckCheck,
   RefreshCw,
-  Settings2,
   Save,
   FolderOpen,
-  Cpu,
   Database,
   CircleCheck,
   X,
@@ -28,10 +26,19 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import type { Analysis, Detail, Occurrence, Settings } from "./types";
-import { api, useApi, number, date, statusLabel, percent } from "./api";
+import type { Analysis, Detail, Occurrence, Settings, User } from "./types";
+import {
+  api,
+  useApi,
+  number,
+  date,
+  statusLabel,
+  percent,
+  analysisLabel,
+} from "./api";
 import { Panel, Badge, Empty, Loading, ErrorBox, Metric } from "./components";
 import { useModal } from "./useModal";
+import { AccountSettings } from "./Auth";
 
 type Notify = (message: string, error?: boolean) => void;
 export function History({
@@ -52,7 +59,9 @@ export function History({
     [syncing, setSyncing] = useState(false);
   const filtered = analyses.filter(
     (a) =>
-      a.name.toLowerCase().includes(search.toLowerCase()) &&
+      (analysisLabel(a.name) + " " + a.name)
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
       (!from || a.createdAt.slice(0, 10) >= from) &&
       (!to || a.createdAt.slice(0, 10) <= to) &&
       (filter === "all" ||
@@ -80,8 +89,7 @@ export function History({
   return (
     <>
       <PageHeading
-        eyebrow="MEMÓRIA DO GALPÃO"
-        title="Cada sequência conta."
+        title="Histórico de análises"
         description="Revisite análises, compare capturas e acompanhe os sinais ao longo do tempo."
         action={
           <button
@@ -125,13 +133,13 @@ export function History({
         <label>
           <SlidersHorizontal size={16} />
           <select
-            aria-label="Filtrar por candidatos"
+            aria-label="Filtrar por sinais de imobilidade"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
             <option value="all">Todas as análises</option>
-            <option value="candidates">Com candidatos</option>
-            <option value="none">Sem candidatos</option>
+            <option value="candidates">Com sinais de imobilidade</option>
+            <option value="none">Sem sinais de imobilidade</option>
           </select>
         </label>
         <span className="filter-count">{filtered.length} resultados</span>
@@ -159,7 +167,7 @@ export function History({
                 <span className="eyebrow">
                   {a.source} / {a.frames} FOTOS
                 </span>
-                <h2>{a.name}</h2>
+                <h2>{analysisLabel(a.name)}</h2>
                 <p className="muted small">{date(a.createdAt, true)}</p>
                 <div className="history-metrics">
                   <div>
@@ -170,17 +178,13 @@ export function History({
                   </div>
                   <div>
                     <strong>{a.summary.candidate_events}</strong>
-                    <span>eventos candidatos</span>
+                    <span>sinais de imobilidade</span>
                   </div>
                 </div>
                 <div className="history-foot">
                   <span>
-                    ROI{" "}
-                    {a.roi
-                      ? `${Math.round((1 - a.roi[1]) * 100)}% inferiores`
-                      : "imagem inteira"}
+                    Observação de imobilidade: {a.stationaryMinutes} min
                   </span>
-                  <span>Limiar {a.stationaryMinutes} min</span>
                 </div>
               </div>
             </button>
@@ -202,12 +206,10 @@ export function History({
 }
 
 export function PageHeading({
-  eyebrow,
   title,
   description,
   action,
 }: {
-  eyebrow: string;
   title: string;
   description: string;
   action?: React.ReactNode;
@@ -215,10 +217,6 @@ export function PageHeading({
   return (
     <div className="page-heading secondary-heading">
       <div>
-        <div className="eyebrow">
-          <span />
-          {eyebrow}
-        </div>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
@@ -261,7 +259,7 @@ export function Occurrences({
   const filtered = data.data.filter(
     (e) =>
       (status === "all" || e.status === status) &&
-      `${e.track_id} ${e.analysis_name}`
+      `${e.track_id} ${analysisLabel(e.analysis_name)} ${e.analysis_name}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
@@ -288,9 +286,8 @@ export function Occurrences({
   return (
     <>
       <PageHeading
-        eyebrow="UM SINAL. UM OLHAR MAIS ATENTO."
-        title="Central de ocorrências."
-        description="Revise os candidatos de imobilidade e registre o que foi verificado no galpão."
+        title="Ocorrências"
+        description="Revise os sinais de imobilidade e registre o que foi verificado no galpão."
       />
       <div className="review-banner">
         <TriangleAlert size={23} />
@@ -305,7 +302,7 @@ export function Occurrences({
           <Search size={17} />
           <input
             aria-label="Buscar ocorrência"
-            placeholder="Buscar trajetória ou análise…"
+            placeholder="Buscar registro ou análise…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -341,7 +338,7 @@ export function Occurrences({
               <div className="occurrence-photo">
                 <img
                   src={event.cropUrl}
-                  alt={`Recorte da trajetória ${event.track_id}`}
+                  alt={`Recorte da registro ${event.track_id}`}
                   loading="lazy"
                 />
                 <Badge
@@ -357,22 +354,24 @@ export function Occurrences({
                 </Badge>
                 <button
                   className="icon-btn photo-action"
-                  aria-label={`Abrir trajetória ${event.track_id} no visualizador`}
+                  aria-label={`Abrir registro ${event.track_id} no visualizador`}
                   onClick={() => openEvent(event)}
                 >
                   <Maximize2 size={18} />
                 </button>
               </div>
               <div className="occurrence-body">
-                <div className="eyebrow">CANDIDATO DE IMOBILIDADE</div>
-                <h2>Trajetória #{event.track_id}</h2>
-                <p className="small muted">{event.analysis_name}</p>
+                <div className="eyebrow">SINAL DE IMOBILIDADE</div>
+                <h2>Registro #{event.track_id}</h2>
+                <p className="small muted">
+                  {analysisLabel(event.analysis_name)}
+                </p>
                 <p className="small">
                   <Clock3 size={14} /> {date(event.timestamp, true)}
                 </p>
                 <div className="occurrence-evidence">
                   <span>
-                    Confiança do detector
+                    Confiança da detecção
                     <strong>{percent(event.detection_confidence)}</strong>
                   </span>
                   <span>
@@ -409,7 +408,7 @@ export function Occurrences({
         </div>
       ) : (
         <Panel>
-          <Empty title="Tudo revisado por aqui?">
+          <Empty title="Nenhuma ocorrência encontrada">
             Nenhuma ocorrência corresponde aos filtros selecionados.
           </Empty>
         </Panel>
@@ -453,7 +452,7 @@ export function Occurrences({
           >
             <div className="panel-header">
               <h2 id="review-title">
-                Verificação · trajetória #{editing.track_id}
+                Verificação · registro #{editing.track_id}
               </h2>
               <button
                 className="icon-btn"
@@ -528,14 +527,13 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
     photos = selected.reduce((n, a) => n + a.frames, 0);
   const chart = [...selected].reverse().map((a) => ({
     name: `${a.source.replace("granja", "G")} · ${a.stationaryMinutes} min${a.name.endsWith("-v2") ? " v2" : ""}`,
-    candidatos: a.summary.candidate_events,
+    "sinais de imobilidade": a.summary.candidate_events,
     aguardando: a.pending,
   }));
   return (
     <>
       <PageHeading
-        eyebrow="DO DADO À DECISÃO"
-        title="Relatórios do galpão."
+        title="Relatórios"
         description="Indicadores consolidados das execuções e do trabalho de verificação humana."
         action={
           <a
@@ -574,7 +572,7 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
       )}
       <div className="metric-grid">
         <Metric
-          label="Detecções acumuladas no ROI"
+          label="Detecções acumuladas nas fotos"
           value={number(total)}
           detail="Observações repetidas entre fotos e execuções"
           icon={ScanLine}
@@ -611,7 +609,7 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
       </div>
       <Panel
         title="Ocorrências por execução"
-        subtitle="Candidatos do modelo e pendências de verificação humana"
+        subtitle="Sinais de imobilidade do modelo e pendências de verificação humana"
       >
         {chart.length ? (
           <div className="report-chart">
@@ -635,7 +633,11 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
                     borderRadius: 0,
                   }}
                 />
-                <Bar dataKey="candidatos" fill="#bdf550" stroke="#171717" />
+                <Bar
+                  dataKey="sinais de imobilidade"
+                  fill="#bdf550"
+                  stroke="#171717"
+                />
                 <Bar dataKey="aguardando" fill="#facc15" stroke="#171717" />
               </BarChart>
             </ResponsiveContainer>
@@ -645,8 +647,8 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
         )}
         <div className="chart-note">
           <span className="legend-square lime" />
-          Candidatos <span className="legend-square yellow" /> Aguardando
-          verificação
+          Sinais de imobilidade <span className="legend-square yellow" />{" "}
+          Aguardando verificação
         </div>
       </Panel>
       <Panel
@@ -661,8 +663,8 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
                 <th>Análise</th>
                 <th>Data</th>
                 <th>Fotos</th>
-                <th>Detecções no ROI</th>
-                <th>Candidatos</th>
+                <th>Detecções nas fotos</th>
+                <th>Sinais de imobilidade</th>
                 <th>Arquivos</th>
               </tr>
             </thead>
@@ -670,7 +672,7 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
               {selected.map((a) => (
                 <tr key={a.id}>
                   <td>
-                    <strong>{a.name}</strong>
+                    <strong>{analysisLabel(a.name)}</strong>
                   </td>
                   <td>{date(a.createdAt)}</td>
                   <td>{number(a.frames)}</td>
@@ -700,8 +702,8 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
         <Database size={22} />
         <p>
           Reanálises do mesmo lote são execuções independentes. Os totais podem
-          incluir as mesmas capturas várias vezes. A distribuição de saúde não
-          está disponível no pipeline atual.
+          incluir as mesmas fotos várias vezes. Esses totais não permitem
+          concluir a saúde de uma ave. Confira os sinais no galpão.
         </p>
       </div>
     </>
@@ -709,11 +711,13 @@ export function Reports({ analyses }: { analyses: Analysis[] }) {
 }
 
 export function SettingsPage({
+  user,
   notify,
   onSaved,
 }: {
   notify: Notify;
   onSaved: () => void;
+  user: User;
 }) {
   const settings = useApi<Settings | null>("/settings", null);
   const [directory, setDirectory] = useState<string | null>(null),
@@ -739,9 +743,8 @@ export function SettingsPage({
   return (
     <>
       <PageHeading
-        eyebrow="TUDO NO SEU LUGAR"
-        title="Configurações."
-        description="Conecte as capturas locais e confira o ambiente de análise."
+        title="Configurações"
+        description="Defina onde estão as fotos e confira a disponibilidade do monitoramento."
       />
       {settings.loading ? (
         <Loading />
@@ -750,14 +753,15 @@ export function SettingsPage({
       ) : (
         settings.data && (
           <div className="settings-grid">
+            <AccountSettings user={user} notify={notify} />
             <Panel
               title="Onde estão as capturas?"
-              subtitle="Pasta que contém os lotes granja, granja2, granja3…"
+              subtitle="Pasta onde as fotos da granja estão organizadas."
             >
               <div className="settings-content">
                 <label className="field">
                   <span>
-                    <FolderOpen size={17} /> Pasta principal das sequências
+                    <FolderOpen size={17} /> Local das fotos
                   </span>
                   <input
                     value={directory ?? settings.data.datasetRoot}
@@ -765,9 +769,8 @@ export function SettingsPage({
                   />
                 </label>
                 <p className="small muted">
-                  Os caminhos antigos registrados nos relatórios são resolvidos
-                  nesta pasta pelo nome do lote e do arquivo. As fotos originais
-                  são preservadas.
+                  Informe a pasta que contém os grupos de fotos da granja. Você
+                  também pode enviar fotos diretamente pela página Nova análise.
                 </p>
                 <button
                   className="button primary"
@@ -780,104 +783,95 @@ export function SettingsPage({
               </div>
             </Panel>
             <Panel
-              title="Motor de visão computacional"
-              subtitle="Execução local · pipeline Python existente"
+              title="Sistema de monitoramento"
+              subtitle="Os ajustes de análise são aplicados automaticamente."
             >
               <div className="settings-content">
                 <div className="system-status">
-                  <Cpu size={23} />
+                  <CircleCheck size={23} />
                   <div>
-                    <strong>Detector YOLO</strong>
-                    <p>{settings.data.inference.detector}</p>
+                    <strong>
+                      {settings.data.pythonAvailable &&
+                      settings.data.detectorAvailable
+                        ? "Arquivos da análise disponíveis"
+                        : "O sistema precisa de configuração"}
+                    </strong>
                   </div>
                   <Badge
-                    tone={settings.data.detectorAvailable ? "lime" : "red"}
+                    tone={
+                      settings.data.pythonAvailable &&
+                      settings.data.detectorAvailable
+                        ? "lime"
+                        : "yellow"
+                    }
                   >
-                    {settings.data.detectorAvailable
-                      ? "PESO DISPONÍVEL"
-                      : "AUSENTE"}
+                    {settings.data.pythonAvailable &&
+                    settings.data.detectorAvailable
+                      ? "DISPONÍVEL"
+                      : "VERIFICAR"}
                   </Badge>
                 </div>
-                <div className="system-status">
-                  <Settings2 size={23} />
-                  <div>
-                    <strong>Ambiente Python</strong>
-                    <p className="path-text">{settings.data.python}</p>
-                  </div>
-                  <Badge tone={settings.data.pythonAvailable ? "lime" : "red"}>
-                    {settings.data.pythonAvailable ? "DISPONÍVEL" : "AUSENTE"}
-                  </Badge>
-                </div>
-                <dl className="settings-dl">
-                  <div>
-                    <dt>Dispositivo da interface</dt>
-                    <dd>CPU</dd>
-                  </div>
-                  <div>
-                    <dt>Entrada do detector</dt>
-                    <dd>{settings.data.inference.detector_imgsz} px</dd>
-                  </div>
-                  <div>
-                    <dt>Persistência</dt>
-                    <dd>SQLite local</dd>
-                  </div>
-                </dl>
-                <p className="small muted path-text">
-                  Banco: {settings.data.database}
+                <p>
+                  A área monitorada e os critérios para sinalizar pouca
+                  movimentação já estão definidos. Você não precisa ajustar
+                  esses valores para iniciar uma análise.
                 </p>
+                {(!settings.data.pythonAvailable ||
+                  !settings.data.detectorAvailable) && (
+                  <p>
+                    Peça ao responsável pela instalação para conferir os
+                    arquivos necessários.
+                  </p>
+                )}
               </div>
             </Panel>
             <Panel
               title="Como interpretar os resultados"
-              subtitle="Escopo científico da versão atual"
+              subtitle="O que cada sinal significa no dia a dia"
             >
               <div className="settings-content">
                 <ul className="interpret-list">
                   <li>
                     <ScanLine size={18} />
                     <span>
-                      O detector localiza aves e calcula a confiança de cada
-                      caixa.
+                      As marcações mostram onde uma ave foi identificada na
+                      foto.
                     </span>
                   </li>
                   <li>
                     <Clock3 size={18} />
                     <span>
-                      A associação temporal estima imobilidade aparente entre
-                      capturas.
+                      O sistema compara as fotos para encontrar sinais de pouca
+                      movimentação.
                     </span>
                   </li>
                   <li>
                     <TriangleAlert size={18} />
                     <span>
-                      Um candidato pede verificação; não confirma doença ou
-                      óbito.
+                      Um sinal pede verificação; não confirma doença ou óbito.
                     </span>
                   </li>
                   <li>
                     <Check size={18} />
                     <span>
-                      As classes saudável, doente e morta não são executadas
-                      nesta integração.
+                      A saúde das aves deve ser avaliada pela equipe da granja.
                     </span>
                   </li>
                 </ul>
               </div>
             </Panel>
             <Panel
-              title="Pronto para a apresentação"
-              subtitle="Uma demonstração com os resultados que você já tem"
+              title="Como usar no dia a dia"
+              subtitle="Escolha as fotos, acompanhe os sinais e registre a verificação."
             >
               <div className="settings-content">
                 <p>
-                  Selecione uma execução no topo da tela e abra o visualizador.
-                  Use a linha do tempo para encontrar um candidato, selecione
-                  sua caixa e confira o recorte.
+                  Inicie uma análise com as fotos do galpão. Depois, abra o
+                  visualizador para conferir as marcações e ampliar cada foto.
                 </p>
                 <p>
-                  Você pode apresentar os resultados existentes sem executar uma
-                  nova inferência. As fotos e os relatórios precisam estar
-                  disponíveis neste computador.
+                  Na Central de ocorrências, confira os sinais de imobilidade e
+                  registre o que foi observado pela equipe no galpão.
                 </p>
                 <Badge tone="lime">
                   <CircleCheck size={14} /> SEM DADOS SIMULADOS

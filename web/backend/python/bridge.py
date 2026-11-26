@@ -34,6 +34,8 @@ def emit(stage, processed=0, total=0):
 
 def run(config):
     import analyze_sequence as pipeline
+    from src.configuration import sequence_defaults
+    defaults = sequence_defaults(ROOT / "config.json")
     emit("validating", 0, config["total"])
     directory = Path(config["directory"]) if config.get("directory") else None
     manifest = Path(config["manifest"]) if config.get("manifest") else None
@@ -41,12 +43,8 @@ def run(config):
     validate([str(row["image"]) for row in rows])
     args = SimpleNamespace(
         images_dir=directory, manifest=manifest, output=Path(config["output"]),
-        config=ROOT / "config.json", device="cpu", confidence=config["confidence"],
-        roi=(0, config["roiTop"], 1, 1), candidates_only=True, hide_labels=True,
-        stationary_minutes=config["stationaryMinutes"],
-        nominal_interval_seconds=config["intervalSeconds"], session_gap_minutes=3,
-        motion_threshold_diagonals=0.15, max_center_distance_diagonals=0.75,
-        association_min_iou=0.05, max_missed_frames=1, minimum_stationary_observations=4,
+        config=ROOT / "config.json", device=None, confidence=None,
+        candidates_only=True, hide_labels=True, **defaults,
     )
     detect = pipeline.detect_birds
     analyze = pipeline.analyze_detections
@@ -80,6 +78,9 @@ if __name__ == "__main__":
     try:
         if sys.argv[1] == "validate":
             print(json.dumps(validate(json.load(sys.stdin))))
+        elif sys.argv[1] == "defaults":
+            from src.configuration import sequence_defaults
+            print(json.dumps(sequence_defaults(ROOT / "config.json")))
         else:
             run(json.loads(Path(sys.argv[2]).read_text()))
     except Exception as error:

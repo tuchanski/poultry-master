@@ -73,6 +73,7 @@ export function EvolutionChart({ analysis }: { analysis: Detail }) {
           <Area
             type="stepAfter"
             dataKey="candidatos"
+            name="Sinais de imobilidade"
             stroke="#ef4444"
             fill="#ef444420"
             strokeWidth={2}
@@ -99,7 +100,7 @@ export function Distribution({
             <Pie
               data={[
                 { value: tracking, name: "Em acompanhamento" },
-                { value: candidates, name: "Candidatos" },
+                { value: candidates, name: "Verificar" },
               ]}
               dataKey="value"
               innerRadius="70%"
@@ -123,11 +124,11 @@ export function Distribution({
       <div className="distribution-legend">
         <div>
           <span className="legend-square lime" />
-          Acompanhamento<strong>{tracking}</strong>
+          Em observação<strong>{tracking}</strong>
         </div>
         <div>
           <span className="legend-square candidate" />
-          Candidatos<strong>{candidates}</strong>
+          Verificar<strong>{candidates}</strong>
         </div>
       </div>
     </div>

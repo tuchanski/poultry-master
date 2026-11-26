@@ -29,6 +29,7 @@ import {
   type OccurrenceRow,
 } from "./store.js";
 import { loadAnalysis, detail, frameImage } from "./results.js";
+import { registerAuth, requireUser } from "./auth.js";
 import {
   parameters,
   validateImages,
@@ -36,11 +37,13 @@ import {
   cancelJob,
   isBusy,
   pipelineInfo,
+  pipelineDefaults,
 } from "./pipeline.js";
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
 const capturePattern = /^screenshot_(\d{13})_\d+\.(png|jpe?g)$/i;
+
 app.disable("x-powered-by");
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -65,6 +68,20 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: "100kb" }));
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+app.get("/api/health", (_req, res) => res.json({ status: "ok", mode: "real" }));
+registerAuth(app);
+app.use("/api", requireUser);
+app.get("/api/analysis-defaults", async (_req, res) => {
+  const defaults = await pipelineDefaults();
+  res.json({
+    captureIntervalSeconds: defaults.nominal_interval_seconds,
+    stationaryMinutes: defaults.stationary_minutes,
+  });
+});
 
 function analysis(req: Request): AnalysisRow {
   const row = getAnalysis(String(req.params.id));
@@ -169,9 +186,6 @@ function csvCell(value: unknown) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-app.get("/api/health", (_req, res) =>
-  res.json({ status: "ok", mode: "real", ...pipelineInfo(), busy: isBusy() }),
-);
 app.get("/api/analyses", (_req, res) => res.json(listAnalyses()));
 app.post("/api/analyses/sync", (_req, res) => res.json(syncOutputs()));
 app.get("/api/analyses/:id", (req, res) => res.json(detail(analysis(req))));
@@ -201,12 +215,9 @@ app.get("/api/analyses/:id/frames/:index/image", async (req, res) => {
       .resize(480, 300, { fit: "cover" })
       .jpeg({ quality: 75 })
       .toBuffer();
-    return res
-      .type("jpg")
-      .set("Cache-Control", "private, max-age=3600")
-      .send(data);
+    return res.type("jpg").send(data);
   }
-  res.set("Cache-Control", "private, max-age=3600").sendFile(file);
+  res.sendFile(file);
 });
 app.get("/api/analyses/:id/frames/:index/crop/:trackId", async (req, res) => {
   const row = analysis(req),
@@ -236,7 +247,7 @@ app.get("/api/analyses/:id/frames/:index/crop/:trackId", async (req, res) => {
     .resize(480, 360, { fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 90 })
     .toBuffer();
-  res.type("jpg").set("Cache-Control", "private, max-age=3600").send(buffer);
+  res.type("jpg").send(buffer);
 });
 app.get("/api/occurrences", (req, res) =>
   res.json(
@@ -403,11 +414,16 @@ app.post(
         throw new Error(
           "Informe o horário da primeira captura. Arquivos sem timestamp no nome precisam de um horário inicial e intervalo.",
         );
+      const captureInterval = fromNames ? 0 : config.captureIntervalSeconds;
+      if (!fromNames && captureInterval === undefined)
+        throw new Error(
+          "Informe o tempo entre as fotos para registrar os horários corretamente.",
+        );
       const rows = files
         .map((file, i) => {
           const ms = fromNames
             ? Number(file.originalname.match(capturePattern)![1])
-            : start + i * config.intervalSeconds * 1000;
+            : start + i * captureInterval! * 1000;
           return { path: file.path, timestamp: new Date(ms).toISOString() };
         })
         .sort((a, b) => a.timestamp.localeCompare(b.timestamp));

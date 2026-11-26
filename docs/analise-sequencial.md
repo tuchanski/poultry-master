@@ -12,7 +12,7 @@ Os nomes `screenshot_1792451738112_1.png` contêm o horário Unix em milissegund
 
 O programa extrai os horários dos nomes e ordena as imagens. Os timestamps são interpretados como instantes UTC; a ordem temporal continua correta independentemente do fuso local. Capturas fora do padrão são ignoradas. Pausas superiores a três minutos iniciam sessões novas, sem associar trajetórias entre blocos.
 
-Uma execução curta serve para conferir o formato e a ordem das imagens. Para avaliar candidatos com o limiar padrão de cinco minutos, capture por mais tempo e mantenha iluminação e enquadramento estáveis.
+Uma execução curta serve para conferir o formato e a ordem das imagens. Para avaliar candidatos com o limiar configurado de quinze minutos, capture por mais tempo e mantenha iluminação e enquadramento estáveis.
 
 ## Preparar o manifesto
 
@@ -51,13 +51,24 @@ Para focar as aves mais próximas nesta câmera, a região de trabalho escolhida
 
 O ROI é opcional e usa coordenadas normalizadas em relação à imagem completa (`x1,y1,x2,y2`). Uma caixa entra se seu centro estiver dentro da região. Ajuste o limite se quiser acompanhar aves em outra parte da imagem. As opções de visualização alteram somente as imagens anotadas, não as detecções, trajetórias ou contagens.
 
+## Configuração compartilhada
+
+A interface web e o comando Python leem a seção `sequence` do `config.json`.
+Os parâmetros `stationary_minutes`, `nominal_interval_seconds` e `roi` definem
+os padrões de todas as novas análises. Os demais parâmetros temporais também
+podem ser declarados nessa seção, usando os nomes Python com sublinhados.
+`inference` continua definindo dispositivo e ajustes do detector.
+
+A interface do administrador não expõe esses ajustes. Pelo terminal, opções
+explícitas continuam substituindo os padrões. Relatórios anteriores não mudam.
+
 ## Parâmetros temporais
 
-- `--stationary-minutes`: duração aparente mínima antes de sinalizar; padrão `5`.
+- `--stationary-minutes`: duração aparente mínima antes de sinalizar; definido em `config.json` (atualmente `15`).
 - `--nominal-interval-seconds`: crédito máximo por observação; padrão `30`.
 - `--session-gap-minutes`: pausa que inicia uma nova sessão; padrão `3`.
 - `--confidence`: substitui o limiar de confiança do detector definido em `config.json`.
-- `--roi`: filtra detecções pelo centro da caixa dentro de uma região normalizada; padrão sem recorte.
+- `--roi`: filtra detecções pelo centro da caixa dentro de uma região normalizada; definida em `config.json` (atualmente `0,0.40,1,1`); use `--roi 0,0,1,1` para analisar a imagem inteira.
 - `--candidates-only`: nas imagens anotadas, desenha somente as caixas no estado de candidato.
 - `--hide-labels`: nas imagens anotadas, oculta os textos sobre as caixas.
 - `--motion-threshold-diagonals`: movimento normalizado máximo para considerar observação estacionária; padrão `0.15`.

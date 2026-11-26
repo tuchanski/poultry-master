@@ -20,6 +20,7 @@ from src.models import ROOT, load_model
 from src.preparation.common import file_hash
 from src.sequence import analyze_detections
 from src.pipeline import detect_birds
+from src.configuration import sequence_defaults
 
 os.environ["YOLO_CONFIG_DIR"] = str(ROOT / "outputs/ultralytics")
 
@@ -354,7 +355,8 @@ def run(args):
     print(f"Resultados: {output}")
 
 
-def main():
+def build_parser(config_path=ROOT / "config.json"):
+    defaults = sequence_defaults(config_path)
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--manifest", type=Path, help="CSV com image,timestamp")
@@ -364,12 +366,13 @@ def main():
         help="Pasta com screenshot_<timestamp_ms>_<contador>.png",
     )
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=ROOT / "config.json")
+    parser.add_argument("--config", type=Path, default=config_path)
     parser.add_argument("--device", help="cpu (padrão) ou índice da GPU, por exemplo 0")
     parser.add_argument("--confidence", type=float, help="limiar de confiança do detector")
     parser.add_argument(
         "--roi",
         type=parse_roi,
+        default=defaults["roi"],
         help="região normalizada x1,y1,x2,y2; ex.: 0,0.30,1,1 para excluir a faixa superior",
     )
     parser.add_argument(
@@ -382,16 +385,25 @@ def main():
         action="store_true",
         help="oculta os textos sobre as caixas nas imagens anotadas",
     )
-    parser.add_argument("--stationary-minutes", type=float, default=5.0)
-    parser.add_argument("--nominal-interval-seconds", type=float, default=30.0)
-    parser.add_argument("--session-gap-minutes", type=float, default=3.0)
-    parser.add_argument("--motion-threshold-diagonals", type=float, default=0.15)
-    parser.add_argument("--max-center-distance-diagonals", type=float, default=0.75)
-    parser.add_argument("--association-min-iou", type=float, default=0.05)
-    parser.add_argument("--max-missed-frames", type=int, default=1)
-    parser.add_argument("--minimum-stationary-observations", type=int, default=4)
-    args = parser.parse_args()
+    for name in (
+        "stationary_minutes", "nominal_interval_seconds", "session_gap_minutes",
+        "motion_threshold_diagonals", "max_center_distance_diagonals",
+        "association_min_iou", "max_missed_frames", "minimum_stationary_observations",
+    ):
+        parser.add_argument(
+            "--" + name.replace("_", "-"),
+            type=int if name in {"max_missed_frames", "minimum_stationary_observations"} else float,
+            default=defaults[name],
+        )
+    return parser
+
+
+def main():
     try:
+        config_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+        config_parser.add_argument("--config", type=Path, default=ROOT / "config.json")
+        config_args, _ = config_parser.parse_known_args()
+        args = build_parser(config_args.config).parse_args()
         run(args)
     except Exception as error:
         print(f"Erro na análise sequencial: {error}", file=sys.stderr)

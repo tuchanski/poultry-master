@@ -3,12 +3,19 @@ import { useEffect, useState, useCallback } from "react";
 export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api${url}`, {
     ...options,
+    credentials: "same-origin",
+    cache: "no-store",
     headers:
       options?.body instanceof FormData
         ? options.headers
         : { "Content-Type": "application/json", ...options?.headers },
   });
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      !["/auth/login", "/auth/setup"].includes(url)
+    )
+      window.dispatchEvent(new Event("poultry:unauthorized"));
     const result = await response.json().catch(() => ({
       error: `Erro ${response.status} ao acessar o servidor.`,
     }));
@@ -68,3 +75,8 @@ export const statusLabel = {
   confirmed: "Mortalidade confirmada",
   false_positive: "Falso positivo",
 };
+
+export function analysisLabel(name: string) {
+  const imported = name.match(/^(granja\d*)-(?:roi-|\d{3}$)/i);
+  return imported ? `Monitoramento · ${imported[1]}` : name;
+}

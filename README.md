@@ -68,6 +68,12 @@ No macOS, também é possível dar dois cliques em **Iniciar Poultry Master.comm
 na pasta do projeto. O atalho prepara o build e abre o navegador automaticamente.
 Mantenha a janela do atalho aberta durante a apresentação.
 
+No primeiro acesso, crie a conta do administrador com nome, e-mail e senha
+de pelo menos 12 caracteres. Não existe senha padrão. Depois, entre com essas
+credenciais. Para trocar a senha, acesse **Configurações → Minha conta**; para
+encerrar o acesso, use **Sair** na barra lateral. As análises, fotos e arquivos
+exportados exigem uma sessão autenticada.
+
 As fotos são procuradas em `~/Documents/granja/<lote>/`. É possível alterar
 essa pasta em **Configurações**. Relatórios que ainda apontam para o Desktop
 são associados aos arquivos pelo nome do lote e da captura. Os originais e
@@ -80,7 +86,9 @@ os relatórios permitem revisar execuções e exportar CSV e JSON.
 
 Na página **Nova análise**, selecione um lote local ou envie pelo menos duas
 capturas PNG/JPEG. Para arquivos sem o padrão `screenshot_<timestamp_ms>_<contador>`,
-informe o horário inicial e o intervalo real de captura. Os indicadores de
+informe o horário inicial e o intervalo real de captura. Os ajustes de
+monitoramento vêm automaticamente do `config.json`, compartilhado com o Python,
+e não são editados pela interface. Os indicadores de
 processamento vêm das etapas executadas no Python.
 
 **Limite científico:** o pipeline sequencial não classifica aves como saudáveis,
@@ -157,9 +165,10 @@ No Windows, substitua `.venv/bin/python` por
 cada execução.
 
 O exemplo usa a ROI `0,0.60,1,1`: toda a largura da imagem e os 40% inferiores.
-Uma caixa é incluída quando seu centro está dentro da ROI. Remova `--roi` para
-considerar todas as detecções. `--stationary-minutes 7` define o limiar
-experimental da execução; o padrão do programa é 5 minutos. `--candidates-only`
+Uma caixa é incluída quando seu centro está dentro da ROI. Use `--roi 0,0,1,1`
+para considerar a imagem inteira. `--stationary-minutes 7` substitui o limiar
+definido em `config.json`. A configuração compartilhada atual usa 15 minutos,
+ROI `0,0.40,1,1` e intervalo nominal de 30 segundos. `--candidates-only`
 e `--hide-labels` mudam apenas a visualização gerada.
 
 ### Opção 2: manifesto CSV
@@ -251,7 +260,7 @@ e [avaliação](docs/avaliacao.md). O escopo e as próximas verificações estã
 ## Estrutura do repositório
 
 - `analyze_sequence.py`: entrada da análise sequencial.
-- `config.json`: preparação do PIO e parâmetros de inferência do detector.
+- `config.json`: preparação do PIO e ajustes compartilhados de inferência e sequência.
 - `src/models.py`: validação e carregamento do detector e seus metadados.
 - `src/pipeline.py` e `src/sequence.py`: detecção e associação temporal.
 - `src/preparation/`: preparação e integridade dos dados PIO.

@@ -8,6 +8,11 @@
   "pio_source": "data/pio/data",
   "pio_output": "data/prepared/pio",
   "detector_checkpoint": "yolo11n.pt",
+  "sequence": {
+    "roi": [0, 0.4, 1, 1],
+    "stationary_minutes": 15,
+    "nominal_interval_seconds": 30
+  },
   "inference": {
     "detector": "models/detector.pt",
     "device": "cpu",

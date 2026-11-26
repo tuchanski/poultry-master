@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 import sharp from "sharp";
 
 const root = path.resolve(
@@ -29,6 +30,14 @@ const timestamps = [
 ];
 let processHandle: ChildProcess, url: string;
 let logs = "";
+let sessionCookie = "";
+let adminPassword = "Senha-de-teste-2026!";
+const adminEmail = "admin@granja.test";
+const authBody = (password = adminPassword) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email: adminEmail, password }),
+});
 async function start() {
   logs = "";
   processHandle = spawn(
@@ -77,8 +86,18 @@ async function stop() {
     await closed;
   }
 }
-async function request(route: string, options?: RequestInit) {
-  return fetch(url + "/api" + route, options);
+async function request(
+  route: string,
+  options?: RequestInit,
+  authenticated = true,
+) {
+  const headers = new Headers(options?.headers);
+  if (authenticated && sessionCookie) headers.set("Cookie", sessionCookie);
+  const response = await fetch(url + "/api" + route, { ...options, headers });
+  const cookie = response.headers.get("set-cookie");
+  if (authenticated && cookie?.startsWith("pm_session="))
+    sessionCookie = cookie.split(";")[0];
+  return response;
 }
 
 before(async () => {
@@ -162,6 +181,94 @@ after(async () => {
   rmSync(temp, { recursive: true, force: true });
 });
 
+test("exige login inclusive em imagens e exportações, e cria apenas um administrador", async () => {
+  const initial = await (await request("/auth/session")).json();
+  assert.equal(initial.setupRequired, true);
+  assert.equal(initial.user, null);
+  for (const route of [
+    "/analyses",
+    `/analyses/${analysisId}/frames/0/image`,
+    `/analyses/${analysisId}/frames/0/crop/7`,
+    `/analyses/${analysisId}/export/report`,
+    "/export",
+    "/settings",
+    "/datasets",
+    "/jobs",
+    "/occurrences",
+    "/analysis-defaults",
+  ]) {
+    const response = await request(route, undefined, false);
+    assert.equal(response.status, 401, route);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+  assert.equal((await request("/health", undefined, false)).status, 200);
+  const weak = await request("/auth/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Administrador",
+      email: adminEmail,
+      password: "curta",
+    }),
+  });
+  assert.equal(weak.status, 400);
+  const setup = await request("/auth/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Administrador",
+      email: adminEmail,
+      password: adminPassword,
+    }),
+  });
+  assert.equal(setup.status, 201);
+  assert.ok(sessionCookie);
+  assert.match(setup.headers.get("set-cookie") || "", /HttpOnly/);
+  assert.match(setup.headers.get("set-cookie") || "", /SameSite=Strict/);
+  const created = await setup.json();
+  assert.equal(created.user.email, adminEmail);
+  assert.equal(created.user.password_hash, undefined);
+  assert.equal((await request("/auth/setup", authBody())).status, 409);
+  const database = new DatabaseSync(path.join(temp, "db", "poultry.sqlite"));
+  const saved = database.prepare("SELECT password_hash FROM users").get() as {
+    password_hash: string;
+  };
+  assert.match(saved.password_hash, /^scrypt:/);
+  assert.ok(!saved.password_hash.includes(adminPassword));
+  const token = database.prepare("SELECT token_hash FROM sessions").get() as {
+    token_hash: string;
+  };
+  assert.ok(!sessionCookie.includes(token.token_hash));
+  database.close();
+});
+test("valida credenciais, encerra a sessão ao sair e permite entrar novamente", async () => {
+  const oldCookie = sessionCookie;
+  assert.equal((await request("/auth/logout", { method: "POST" })).status, 200);
+  assert.equal(
+    (await request("/analyses", { headers: { Cookie: oldCookie } }, false))
+      .status,
+    401,
+  );
+  const invalid = await request("/auth/login", authBody("senha-incorreta"));
+  assert.equal(invalid.status, 401);
+  assert.equal((await invalid.json()).error, "E-mail ou senha incorretos.");
+  const unknown = await request("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "naoexiste@granja.test",
+      password: "senha-incorreta",
+    }),
+  });
+  assert.equal(unknown.status, 401);
+  assert.equal((await unknown.json()).error, "E-mail ou senha incorretos.");
+  const login = await request("/auth/login", authBody());
+  assert.equal(login.status, 200);
+  assert.notEqual(sessionCookie, oldCookie);
+  const session = await (await request("/auth/session")).json();
+  assert.equal(session.user.email, adminEmail);
+  assert.equal(session.setupRequired, false);
+});
 test("importa relatórios reais no contrato correto e resolve imagens movidas", async () => {
   const list = await (await request("/analyses")).json();
   assert.equal(list.length, 1);
@@ -184,6 +291,41 @@ test("importa relatórios reais no contrato correto e resolve imagens movidas", 
   assert.equal(crop.status, 200);
   assert.match(crop.headers.get("content-type") || "", /image\/jpeg/);
 });
+test("usa os padrões do Python e bloqueia ajustes técnicos enviados pelo navegador", async () => {
+  const configured = JSON.parse(
+    readFileSync(path.join(root, "config.json"), "utf8"),
+  );
+  const response = await request("/analysis-defaults");
+  assert.equal(response.status, 200);
+  const defaults = await response.json();
+  assert.equal(
+    defaults.stationaryMinutes,
+    configured.sequence.stationary_minutes,
+  );
+  assert.equal(
+    defaults.captureIntervalSeconds,
+    configured.sequence.nominal_interval_seconds,
+  );
+  assert.equal(defaults.roi, undefined);
+  for (const key of [
+    "stationaryMinutes",
+    "roiTop",
+    "confidence",
+    "intervalSeconds",
+  ]) {
+    const result = await request("/jobs/dataset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ datasetId: "fixture", [key]: 0.5 }),
+    });
+    assert.equal(
+      result.status,
+      400,
+      `${key} não pode alterar os ajustes da análise`,
+    );
+  }
+});
+
 test("persiste verificação humana após reinício e reimportação", async () => {
   const events = await (await request("/occurrences")).json();
   assert.equal(events.length, 1);
@@ -290,7 +432,7 @@ test(
       ),
     );
     body.append("name", "Teste isolado de inferência real");
-    body.append("stationaryMinutes", "15");
+    body.append("captureIntervalSeconds", "45");
     const response = await request("/jobs/upload", { method: "POST", body });
     assert.equal(
       response.status,
@@ -315,6 +457,23 @@ test(
       assert.equal(details.kind, "real");
       assert.equal(details.originalsAvailable, true);
       assert.equal(details.classifications.dead, null);
+      const configured = JSON.parse(
+        readFileSync(path.join(root, "config.json"), "utf8"),
+      );
+      assert.deepEqual(details.roi, configured.sequence.roi);
+      assert.equal(
+        details.parameters.stationary_minutes,
+        configured.sequence.stationary_minutes,
+      );
+      assert.equal(
+        details.parameters.nominal_interval_seconds,
+        configured.sequence.nominal_interval_seconds,
+      );
+      assert.equal(
+        details.detector.confidence,
+        configured.inference.confidence,
+      );
+      assert.equal(details.detector.device, configured.inference.device);
       if (process.env.POULTRY_SMOKE_SOURCE)
         assert.ok(
           details.summary.raw_detections_total > 0,
@@ -356,3 +515,112 @@ test(
     }
   },
 );
+
+test("troca a senha com confirmação da atual e revoga as outras sessões", async () => {
+  const second = await fetch(url + "/api/auth/login", authBody());
+  assert.equal(second.status, 200);
+  const secondCookie = second.headers.get("set-cookie")!.split(";")[0];
+  const oldCookie = sessionCookie,
+    oldPassword = adminPassword;
+  const change = (currentPassword: string, newPassword: string) => ({
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  assert.equal(
+    (
+      await request(
+        "/auth/password",
+        change("incorreta", "Outra-senha-de-teste!"),
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await request("/auth/password", change(adminPassword, "curta"))).status,
+    400,
+  );
+  const saved = await request(
+    "/auth/password",
+    change(adminPassword, "Nova-senha-de-teste-2026!"),
+  );
+  assert.equal(saved.status, 200);
+  adminPassword = "Nova-senha-de-teste-2026!";
+  assert.notEqual(sessionCookie, oldCookie);
+  for (const cookie of [oldCookie, secondCookie])
+    assert.equal(
+      (await request("/analyses", { headers: { Cookie: cookie } }, false))
+        .status,
+      401,
+    );
+  assert.equal((await request("/analyses")).status, 200);
+  assert.equal(
+    (await request("/auth/login", authBody(oldPassword))).status,
+    401,
+  );
+  assert.equal((await request("/auth/login", authBody())).status, 200);
+});
+
+test("rejeita sessão expirada ou inventada e protege alterações contra origem externa", async () => {
+  assert.equal(
+    (
+      await request(
+        "/analyses",
+        { headers: { Cookie: `pm_session=${"A".repeat(43)}` } },
+        false,
+      )
+    ).status,
+    401,
+  );
+  const csrf = await request("/auth/password", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://external.example",
+    },
+    body: JSON.stringify({
+      currentPassword: adminPassword,
+      newPassword: "Outra-senha-de-teste!",
+    }),
+  });
+  assert.equal(csrf.status, 403);
+  assert.equal(
+    (
+      await request(
+        "/jobs/dataset",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ datasetId: "fixture" }),
+        },
+        false,
+      )
+    ).status,
+    401,
+  );
+  const database = new DatabaseSync(path.join(temp, "db", "poultry.sqlite"));
+  database.prepare("UPDATE sessions SET expires_at=?").run(Date.now() - 1);
+  database.close();
+  assert.equal((await request("/analyses")).status, 401);
+  assert.equal((await (await request("/auth/session")).json()).user, null);
+  assert.equal((await request("/auth/login", authBody())).status, 200);
+});
+
+test("limita tentativas de senha inclusive após reiniciar o servidor", async () => {
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (await request("/auth/login", authBody("senha-incorreta"))).status,
+      401,
+    );
+  const blocked = await request("/auth/login", authBody());
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) > 0);
+  await stop();
+  url = "";
+  await start();
+  assert.equal((await request("/auth/login", authBody())).status, 429);
+  const database = new DatabaseSync(path.join(temp, "db", "poultry.sqlite"));
+  database.exec("DELETE FROM login_attempts");
+  database.close();
+  assert.equal((await request("/auth/login", authBody())).status, 200);
+});

@@ -13,7 +13,6 @@ import {
   ChevronRight,
   ScanLine,
   Tag,
-  Crosshair,
   SlidersHorizontal,
   Move,
   ImageOff,
@@ -44,7 +43,6 @@ export default function Viewer({
   const [loadedImage, setLoadedImage] = useState("");
   const [annotations, setAnnotations] = useState(true);
   const [labels, setLabels] = useState(false);
-  const [showRoi, setShowRoi] = useState(false);
   const [filter, setFilter] = useState("candidates");
   const [playing, setPlaying] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -164,32 +162,22 @@ export default function Viewer({
         <div className="tool-group">
           <button
             className={`tool ${annotations ? "active" : ""}`}
-            title="Ativar ou desativar anotações"
-            aria-label="Anotações"
+            title="Ativar ou desativar marcações"
+            aria-label="Marcações"
             aria-pressed={annotations}
             onClick={() => setAnnotations(!annotations)}
           >
             {annotations ? <Eye size={16} /> : <EyeOff size={16} />}
-            <span>Anotações</span>
+            <span>Marcações</span>
           </button>
           <button
             className={`tool ${labels ? "active" : ""}`}
-            title="Identificadores das trajetórias"
+            title="Números dos registros"
             aria-label="Exibir identificadores"
             aria-pressed={labels}
             onClick={() => setLabels(!labels)}
           >
             <Tag size={16} />
-          </button>
-          <button
-            className={`tool ${showRoi ? "active" : ""}`}
-            title="Mostrar região analisada"
-            aria-label="Exibir região de interesse"
-            aria-pressed={showRoi}
-            onClick={() => setShowRoi(!showRoi)}
-          >
-            <Crosshair size={16} />
-            <span>ROI</span>
           </button>
           <button
             className={`tool ${compare ? "active" : ""}`}
@@ -210,9 +198,9 @@ export default function Viewer({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
-            <option value="candidates">Candidatos</option>
-            <option value="all">Todas as detecções</option>
-            <option value="tracking">Em acompanhamento</option>
+            <option value="candidates">Aves a verificar</option>
+            <option value="all">Todas as aves</option>
+            <option value="tracking">Em observação</option>
           </select>
         </label>
       </div>
@@ -311,7 +299,7 @@ export default function Viewer({
                           className="bird-box"
                           role="button"
                           tabIndex={0}
-                          aria-label={`Trajetória ${d.trackId}, ${candidate ? "candidato de imobilidade" : "em acompanhamento"}, confiança ${percent(d.confidence)}`}
+                          aria-label={`Registro ${d.trackId}, ${candidate ? "sinal de imobilidade" : "em acompanhamento"}, confiança ${percent(d.confidence)}`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={() => setSelected(d)}
                           onKeyDown={(e) => {
@@ -377,20 +365,6 @@ export default function Viewer({
                       );
                     })}
                   </g>
-                  {showRoi && analysis.roi && (
-                    <rect
-                      x={analysis.roi[0] * width}
-                      y={analysis.roi[1] * height}
-                      width={(analysis.roi[2] - analysis.roi[0]) * width}
-                      height={(analysis.roi[3] - analysis.roi[1]) * height}
-                      fill="#bdf5500a"
-                      stroke="#bdf550"
-                      strokeWidth={2}
-                      strokeDasharray="8 6"
-                      vectorEffect="non-scaling-stroke"
-                      pointerEvents="none"
-                    />
-                  )}
                 </svg>
               )}
             {compare && (
@@ -414,10 +388,10 @@ export default function Viewer({
           </div>
           <div className="hud hud-bottom">
             <span className="legend-square candidate" />
-            {frame.candidates} candidatos
+            {frame.candidates} sinais
             <span className="hud-divider" />
             <span className="legend-square tracking" />
-            {number(frame.detections)} detecções no ROI
+            {number(frame.detections)} aves na área monitorada
           </div>
           {(loading || loadedImage !== frame.imageUrl) && !imageError && (
             <div className="viewer-busy" role="status">
@@ -435,8 +409,9 @@ export default function Viewer({
             annotations &&
             birds.length === 0 && (
               <div className="no-candidates">
-                Nenhum {filter === "candidates" ? "candidato" : "resultado"}{" "}
-                neste quadro
+                {filter === "candidates"
+                  ? "Nenhum sinal para verificar nesta foto"
+                  : "Nenhuma ave identificada com este filtro"}
                 {candidateFrame >= 0 && filter === "candidates" && (
                   <button onClick={() => go(candidateFrame)}>
                     Ir ao primeiro evento
@@ -471,7 +446,7 @@ export default function Viewer({
         {selected && (
           <aside className="bird-inspector">
             <div className="inspector-heading">
-              <strong>Trajetória #{selected.trackId}</strong>
+              <strong>Registro #{selected.trackId}</strong>
               <button
                 className="icon-btn"
                 onClick={() => setSelected(null)}
@@ -482,18 +457,18 @@ export default function Viewer({
             </div>
             <img
               src={`/api/analyses/${analysis.id}/frames/${index}/crop/${selected.trackId}`}
-              alt={`Recorte da ave na trajetória ${selected.trackId}`}
+              alt={`Recorte da ave na registro ${selected.trackId}`}
             />
             <Badge
               tone={selected.state === "stationary_candidate" ? "red" : "blue"}
             >
               {selected.state === "stationary_candidate"
                 ? "Imobilidade aparente"
-                : "Em acompanhamento"}
+                : "Em observação"}
             </Badge>
             <dl>
               <div>
-                <dt>Confiança do detector</dt>
+                <dt>Confiança da detecção</dt>
                 <dd>{percent(selected.confidence)}</dd>
               </div>
               <div>
@@ -511,8 +486,7 @@ export default function Viewer({
               </div>
             </dl>
             <p className="small muted">
-              ID temporário de uma trajetória. A classificação de saúde não é
-              executada nesta análise.
+              Este número é temporário e não identifica permanentemente uma ave.
             </p>
           </aside>
         )}
@@ -520,7 +494,7 @@ export default function Viewer({
       {error && <ErrorBox message={error} />}
       {compare && (
         <label className="compare-control">
-          Comparar anotações com original
+          Comparar marcações com original
           <input
             aria-label="Divisão entre anotada e original"
             type="range"

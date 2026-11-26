@@ -20,3 +20,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Interface web: dependências, builds e dados locais
+node_modules/
+web/frontend/dist/
+web/backend/dist/
+web/.local/
+*.tsbuildinfo

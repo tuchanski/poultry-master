@@ -1,0 +1,358 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { once } from "node:events";
+import sharp from "sharp";
+
+const root = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../..",
+);
+const temp = mkdtempSync(path.join(os.tmpdir(), "poultry-web-test-"));
+const outputs = path.join(temp, "outputs"),
+  captures = path.join(temp, "captures");
+const analysisId = "integration-fixture";
+const timestamps = [
+  "2026-10-20T16:59:04.032000+00:00",
+  "2026-10-20T16:59:34.032000+00:00",
+];
+let processHandle: ChildProcess, url: string;
+let logs = "";
+async function start() {
+  logs = "";
+  processHandle = spawn(
+    process.execPath,
+    ["--import", "tsx", "web/backend/src/server.ts"],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        PORT: "0",
+        POULTRY_WEB_DATA: path.join(temp, "db"),
+        POULTRY_OUTPUTS: outputs,
+        POULTRY_DATASET_ROOT: captures,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  processHandle.stderr!.on("data", (chunk) => {
+    logs += chunk;
+  });
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`Servidor não iniciou: ${logs}`)),
+      20_000,
+    );
+    processHandle.stdout!.on("data", (chunk) => {
+      logs += chunk;
+      const match = logs.match(/Poultry Master: (http:\/\/127\.0\.0\.1:\d+)/);
+      if (match) {
+        url = match[1];
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    processHandle.once("error", reject);
+    processHandle.once("exit", (code) => {
+      clearTimeout(timer);
+      if (!url) reject(new Error(`Servidor encerrou: ${code}: ${logs}`));
+    });
+  });
+}
+async function stop() {
+  if (processHandle && processHandle.exitCode === null) {
+    const closed = once(processHandle, "exit");
+    processHandle.kill("SIGTERM");
+    await closed;
+  }
+}
+async function request(route: string, options?: RequestInit) {
+  return fetch(url + "/api" + route, options);
+}
+
+before(async () => {
+  mkdirSync(path.join(outputs, "fixture", "frames"), { recursive: true });
+  mkdirSync(path.join(captures, "fixture"), { recursive: true });
+  const image = await sharp({
+    create: { width: 64, height: 48, channels: 3, background: "#a1c671" },
+  })
+    .png()
+    .toBuffer();
+  const names = [
+    "screenshot_1792515544032_1.png",
+    "screenshot_1792515574032_2.png",
+  ];
+  const frames = names.map((name, i) => {
+    writeFileSync(path.join(captures, "fixture", name), image);
+    writeFileSync(path.join(outputs, "fixture", "frames", `${i}.jpg`), image);
+    return {
+      path: `/old/location/fixture/${name}`,
+      timestamp: timestamps[i],
+      sha256: "test",
+      detection_count: 1,
+      raw_detection_count: 1,
+      annotated_image: `frames/${i}.jpg`,
+    };
+  });
+  const report = {
+    schema_version: 1,
+    analysis_id: analysisId,
+    created_at: "2026-10-23T18:54:58-03:00",
+    sequence_input: { type: "images_dir", path: "/old/location/fixture" },
+    image_dimensions: { width: 64, height: 48 },
+    frames,
+    tracks: [
+      {
+        track_id: 7,
+        candidate_events: [timestamps[1]],
+        max_stationary_seconds: 900,
+        first_seen: timestamps[0],
+        last_seen: timestamps[1],
+        final_state: "stationary_candidate",
+        observations: 2,
+      },
+    ],
+    region_of_interest: [0, 0.4, 1, 1],
+    sequence_parameters: {
+      stationary_minutes: 15,
+      nominal_interval_seconds: 30,
+    },
+    detector_parameters: {
+      confidence: 0.25,
+      device: "cpu",
+      detector_imgsz: 640,
+    },
+    model: {},
+    processing_seconds: 1,
+    summary: {
+      frames_processed: 2,
+      raw_detections_total: 2,
+      detections_after_roi_total: 2,
+      tracks_created: 1,
+      tracks_with_candidate_events: 1,
+      candidate_events: 1,
+      tracks_lost: 0,
+      warning: "Requer verificação humana.",
+    },
+  };
+  writeFileSync(
+    path.join(outputs, "fixture", "report.json"),
+    JSON.stringify(report),
+  );
+  writeFileSync(
+    path.join(outputs, "fixture", "tracks.csv"),
+    "timestamp,image,session_id,track_id,x1,y1,x2,y2,detection_confidence,normalized_motion,stationary_seconds,state\n" +
+      `${timestamps[0]},${frames[0].path},1,7,10,20,30,45,0.9,,0,tracking\n${timestamps[1]},${frames[1].path},1,7,10,20,30,45,0.8,0,900,stationary_candidate\n`,
+  );
+  await start();
+});
+after(async () => {
+  await stop();
+  rmSync(temp, { recursive: true, force: true });
+});
+
+test("importa relatórios reais no contrato correto e resolve imagens movidas", async () => {
+  const list = await (await request("/analyses")).json();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].kind, "real");
+  assert.equal(list[0].frames, 2);
+  const details = await (await request(`/analyses/${analysisId}`)).json();
+  assert.equal(details.classifications.healthy, null);
+  assert.equal(details.originalsAvailable, true);
+  assert.equal(details.frames[0].candidates, 0);
+  assert.equal(details.frames[1].candidates, 1);
+  assert.ok(Math.abs(details.averageConfidence - 0.85) < 1e-12);
+  const frame = await (
+    await request(`/analyses/${analysisId}/frames/1`)
+  ).json();
+  assert.equal(frame.detections[0].trackId, 7);
+  assert.deepEqual(frame.detections[0].box, [10, 20, 30, 45]);
+  const image = await request(`/analyses/${analysisId}/frames/1/image`);
+  assert.equal(image.status, 200);
+  const crop = await request(`/analyses/${analysisId}/frames/1/crop/7`);
+  assert.equal(crop.status, 200);
+  assert.match(crop.headers.get("content-type") || "", /image\/jpeg/);
+});
+test("persiste verificação humana após reinício e reimportação", async () => {
+  const events = await (await request("/occurrences")).json();
+  assert.equal(events.length, 1);
+  const update = await request(`/occurrences/${events[0].id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status: "false_positive",
+      note: "Teste de persistência da revisão.",
+    }),
+  });
+  assert.equal(update.status, 200);
+  await stop();
+  url = "";
+  await start();
+  await request("/analyses/sync", { method: "POST" });
+  const saved = await (await request("/occurrences")).json();
+  assert.equal(saved[0].status, "false_positive");
+  assert.equal(saved[0].note, "Teste de persistência da revisão.");
+  const list = await (await request("/analyses")).json();
+  assert.equal(list[0].pending, 0);
+});
+test("rejeita uploads inválidos, parâmetros fora de limite e origens externas", async () => {
+  const corrupted = new FormData();
+  corrupted.append(
+    "images",
+    new Blob(["isto não é PNG"], { type: "image/png" }),
+    "1.png",
+  );
+  corrupted.append(
+    "images",
+    new Blob(["nem isto"], { type: "image/png" }),
+    "2.png",
+  );
+  const result = await request("/jobs/upload", {
+    method: "POST",
+    body: corrupted,
+  });
+  assert.equal(result.status, 400);
+  assert.match(
+    (await result.json()).error,
+    /cannot identify image file|imagem|image/i,
+  );
+  const invalid = await request("/jobs/dataset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ datasetId: "fixture", stationaryMinutes: -1 }),
+  });
+  assert.equal(invalid.status, 400);
+  const external = await request("/settings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://external.example",
+    },
+    body: JSON.stringify({ datasetRoot: "/tmp" }),
+  });
+  assert.equal(external.status, 403);
+  const status = await request("/occurrences/inexistente", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "fake" }),
+  });
+  assert.equal(status.status, 400);
+  const frame = await request(`/analyses/${analysisId}/frames/-1`);
+  assert.equal(frame.status, 404);
+});
+test("exporta números verificáveis, aplica período e não exporta diagnósticos inventados", async () => {
+  const csv = await (await request("/export")).text();
+  assert.match(csv, /deteccoes_acumuladas_roi/);
+  assert.match(csv, /falsos_positivos/);
+  assert.match(csv, /"2","2","1","1","0","0","1"/);
+  assert.doesNotMatch(csv, /saudavel/);
+  const excluded = await (await request("/export?from=2027-01-01")).text();
+  assert.equal(excluded.trim().split("\n").length, 1);
+  const sync = await (
+    await request("/analyses/sync", { method: "POST" })
+  ).json();
+  assert.equal(sync.imported, 0);
+});
+
+test(
+  "executa inferência Python completa pelo upload e permite cancelar um trabalho",
+  {
+    skip: process.env.POULTRY_INFERENCE_SMOKE !== "1",
+    timeout: 120_000,
+  },
+  async () => {
+    const source =
+      process.env.POULTRY_SMOKE_SOURCE || path.join(captures, "fixture");
+    const names = readdirSync(source)
+      .filter((name) => /^screenshot_\d{13}_\d+\.png$/.test(name))
+      .sort()
+      .slice(0, 2);
+    assert.equal(names.length, 2);
+    const body = new FormData();
+    names.forEach((name) =>
+      body.append(
+        "images",
+        new Blob([readFileSync(path.join(source, name))], {
+          type: "image/png",
+        }),
+        name,
+      ),
+    );
+    body.append("name", "Teste isolado de inferência real");
+    body.append("stationaryMinutes", "15");
+    const response = await request("/jobs/upload", { method: "POST", body });
+    assert.equal(
+      response.status,
+      202,
+      JSON.stringify(await response.clone().json()),
+    );
+    const { id } = await response.json();
+    const output = path.join(root, "outputs", `web-${id}`);
+    try {
+      let job: any;
+      for (let attempt = 0; attempt < 600; attempt++) {
+        const jobs = await (await request("/jobs")).json();
+        job = jobs.find((j: any) => j.id === id);
+        if (job?.status !== "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+      assert.equal(job.status, "completed", job.error || logs);
+      const details = await (
+        await request(`/analyses/${job.analysis_id}`)
+      ).json();
+      assert.equal(details.frames.length, 2);
+      assert.equal(details.kind, "real");
+      assert.equal(details.originalsAvailable, true);
+      assert.equal(details.classifications.dead, null);
+      if (process.env.POULTRY_SMOKE_SOURCE)
+        assert.ok(
+          details.summary.raw_detections_total > 0,
+          "O detector deve localizar aves nas capturas reais.",
+        );
+      const csv = await request(`/analyses/${job.analysis_id}/export/tracks`);
+      assert.equal(csv.status, 200);
+      const json = await request(`/analyses/${job.analysis_id}/export/report`);
+      assert.equal(json.status, 200);
+      console.log(
+        `Inferência real: ${details.frames.length} fotos; ${details.summary.raw_detections_total} detecções; ${details.processingSeconds}s.`,
+      );
+      const cancelled = await request("/jobs/dataset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Teste de cancelamento",
+          datasetId: "fixture",
+        }),
+      });
+      assert.equal(cancelled.status, 202);
+      const cancelId = (await cancelled.json()).id;
+      assert.equal(
+        (await request(`/jobs/${cancelId}/cancel`, { method: "POST" })).status,
+        200,
+      );
+      const jobs = await (await request("/jobs")).json();
+      assert.equal(
+        jobs.find((j: any) => j.id === cancelId).status,
+        "cancelled",
+      );
+      const analyses = await (await request("/analyses")).json();
+      assert.ok(
+        !analyses.some((a: any) => a.name === "Teste de cancelamento"),
+        "Um cancelamento não deve ser apresentado como análise concluída.",
+      );
+    } finally {
+      rmSync(output, { recursive: true, force: true });
+    }
+  },
+);

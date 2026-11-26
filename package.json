@@ -1,0 +1,23 @@
+{
+  "name": "poultry-master-web",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "web/backend",
+    "web/frontend"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c green,cyan \"npm run dev -w web/backend\" \"npm run dev -w web/frontend\"",
+    "build": "npm run build -w web/frontend && npm run build -w web/backend",
+    "start": "npm run start -w web/backend",
+    "test:web": "npm run test -w web/backend",
+    "typecheck": "npm run typecheck -w web/frontend && npm run build -w web/backend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "prettier": "^3.10.1"
+  }
+}

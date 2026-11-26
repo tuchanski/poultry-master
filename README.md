@@ -39,6 +39,61 @@ da última execução estão em [fluxo atual do MVP sequencial](docs/fluxo-atual
 
 ## Requisitos e instalação
 
+### Interface web local
+
+A aplicação web usa **React + TypeScript + Vite + Tailwind**, com API **Node.js +
+Express** e persistência **SQLite**. Ela lê os relatórios existentes em `outputs/`
+e executa o pipeline Python para novas sequências. Todos os resultados exibidos
+são reais; não há modo com dados simulados.
+
+Com **Node.js 22.13 ou superior** e o ambiente Python descrito abaixo instalado:
+
+```bash
+npm ci
+npm run dev
+```
+
+Abra **http://127.0.0.1:5173**. A API roda em `127.0.0.1:3001`. Para iniciar
+uma versão compilada, sem o servidor de desenvolvimento:
+
+```bash
+npm run build
+npm start
+```
+
+Nesse caso, abra **http://127.0.0.1:3001**. O comando permanece em execução
+enquanto a aplicação é usada. Encerre com `Ctrl+C`.
+
+No macOS, também é possível dar dois cliques em **Iniciar Poultry Master.command**
+na pasta do projeto. O atalho prepara o build e abre o navegador automaticamente.
+Mantenha a janela do atalho aberta durante a apresentação.
+
+As fotos são procuradas em `~/Documents/granja/<lote>/`. É possível alterar
+essa pasta em **Configurações**. Relatórios que ainda apontam para o Desktop
+são associados aos arquivos pelo nome do lote e da captura. Os originais e
+relatórios anteriores são preservados.
+
+O visualizador oferece caixas interativas, recortes, zoom e movimentação,
+filtros, comparação entre original e anotações e reprodução da sequência.
+A central de ocorrências salva a verificação humana em SQLite. O histórico e
+os relatórios permitem revisar execuções e exportar CSV e JSON.
+
+Na página **Nova análise**, selecione um lote local ou envie pelo menos duas
+capturas PNG/JPEG. Para arquivos sem o padrão `screenshot_<timestamp_ms>_<contador>`,
+informe o horário inicial e o intervalo real de captura. Os indicadores de
+processamento vêm das etapas executadas no Python.
+
+**Limite científico:** o pipeline sequencial não classifica aves como saudáveis,
+doentes ou mortas. A interface apresenta detecções, trajetórias temporárias e
+candidatos de imobilidade. A confiança é do detector; mortalidade confirmada é
+um registro de verificação humana. Contagens entre fotos ou execuções não
+representam animais únicos.
+
+Consulte [a documentação da interface](docs/interface-web.md) para configuração,
+limites de upload, testes e roteiro da apresentação.
+
+### Ambiente Python
+
 Use Python 3.12 e `uv`. Na raiz do repositório, crie um ambiente virtual e
 instale as dependências apropriadas ao sistema.
 

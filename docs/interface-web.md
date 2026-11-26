@@ -147,6 +147,92 @@ concluída. Reiniciar o servidor marca trabalhos interrompidos como falhos.
 
 ## Persistência e configuração
 
+### Horário de descanso
+
+Em **Configurações → Horário de descanso**, o administrador pode cadastrar até
+oito períodos diários e o fuso horário da granja. A pausa precisa ser ativada
+explicitamente. Início e fim são obrigatórios e diferentes; um fim anterior ao
+início indica término no dia seguinte. O início às 23h aparece apenas como
+sugestão, com o retorno em branco, pois não há confirmação do timer da granja.
+
+Durante esses períodos, as observações recebem o estado `resting` e não geram
+novos eventos `stationary_candidate`. A detecção, contagem e gravação das fotos
+continuam. O relatório registra a política aplicada e o número de fotos com
+alertas pausados; CSV e visualizador também identificam o descanso programado.
+Após o retorno, a contagem de imobilidade começa novamente, sem aproveitar o
+tempo anterior ao descanso. Isso também vale se o intervalo de descanso ocorreu
+entre duas fotos ou quando uma detecção ficou temporariamente ausente.
+
+Fora do horário programado, a análise permanece ativa mesmo se muitas aves
+estiverem paradas. O sistema não infere sono com base apenas na imobilidade.
+
+Na web, os horários são salvos no SQLite, copiados no início de cada execução e
+enviados ao Python. No terminal, a configuração vem de
+`config.json → alerting → rest_schedule`, com os campos `enabled`, `timezone` e
+`periods` (pares `start`/`end` em `HH:MM`). A configuração inicial está desativada,
+sem um horário de retorno presumido. O fuso é aplicado ao horário de captura das
+fotos, e não ao momento em que o processamento é executado. A dependência
+[tzdata](https://pypi.org/project/tzdata/) fornece a base de fusos em sistemas
+que não a possuem instalada, como determinadas instalações do Windows.
+
+Mudanças valem para novas análises. Relatórios anteriores e suas revisões não
+são reescritos nem ocultados. Reanalise as fotos para aplicar um novo período.
+
+### Dados do lote e contexto por idade
+
+Em **Configurações → Dados do lote**, informe nome, início/alojamento e previsão
+de finalização. A interface sugere início + 40 dias, preservando alterações
+manuais do término. É uma previsão operacional, não uma data que encerra o
+monitoramento. O início é o dia zero da contagem em dias corridos.
+
+Na web, os dados são salvos em SQLite e copiados no início de cada trabalho.
+No terminal, use `config.json → alerting → flock_profile`, com `enabled`, `name`,
+`startDate`, `plannedEndDate` (datas `AAAA-MM-DD`) e `contextualReview`.
+As datas devem ser reais e o término posterior ao início. Dados do próximo
+lote não reclassificam análises ou revisões anteriores.
+
+O Python calcula a idade no fuso da granja para **cada horário de captura**.
+Fotos anteriores ao início ou posteriores à previsão recebem aviso de contexto
+incompatível; os eventos continuam sendo produzidos pela regra básica.
+
+A priorização experimental `flock_context_v1` mantém o limiar temporal e os
+parâmetros do detector. Cada detecção candidata é comparada com outras marcações
+que tiveram movimento estimado no mesmo intervalo, excluindo a própria ave.
+São exigidas pelo menos cinco observações de outras marcações. Novas detecções
+sem deslocamento calculável e observações no descanso programado não fornecem
+evidência de movimento do grupo.
+
+- Se pelo menos 50% das demais marcações medidas se movimentam acima do limiar
+  existente, o evento ganha prioridade de revisão.
+- A partir de 25 dias, se pelo menos 80% das demais marcações medidas apresentam
+  pouca movimentação, o evento recebe contexto coletivo. Continua pendente e
+  acessível para verificação; não é descartado nem classificado como saudável.
+- Com poucas observações, priorização desativada ou datas incompatíveis,
+  mantém-se a prioridade padrão.
+- Uma ocorrência contínua pode ganhar prioridade com evidência posterior,
+  sem criar um evento duplicado. A foto usada nessa avaliação fica registrada
+  e pode ser aberta separadamente da primeira foto do sinal.
+
+Os números 25 dias, cinco observações, 50% e 80% são **heurísticas iniciais de
+engenharia**, não limites clínicos validados. O dia 25 é uma faixa de referência
+para organizar o contexto informado pelo usuário, não um marco biológico
+universal. Não se deve inferir uma curva de mortalidade ou precisão a partir
+dessas regras. Idade, genética e ambiente influenciam a atividade, como discute
+a [avaliação científica da EFSA](https://efsa.onlinelibrary.wiley.com/doi/full/10.2903/j.efsa.2023.7788).
+
+O relatório guarda `alert_policy.flock_profile`, versão/regras, contexto por
+foto e `tracks[].candidate_contexts`. O CSV inclui idade do lote, atividade
+estimada do grupo e prioridade. Os contextos das ocorrências ficam no SQLite,
+preservando o status da verificação humana. Relatórios antigos sem lote
+continuam acessíveis e não recebem datas presumidas.
+
+Para calibrar os próximos ajustes, registre exemplos revisados de repouso,
+movimentação e problemas por idade e horário. Visitas a comedouros/bebedouros,
+reação à aproximação humana, penas arrepiadas, febre e dor não são inferidas
+pelo pipeline atual; exigem dados ou funcionalidades adicionais e verificação.
+
+### Arquivos locais
+
 | Local | Conteúdo |
 | --- | --- |
 | `web/.local/poultry.sqlite` | Conta do administrador, sessões, análises, ocorrências, configurações e trabalhos. |

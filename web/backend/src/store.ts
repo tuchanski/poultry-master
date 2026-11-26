@@ -32,7 +32,7 @@ db.exec(`
     id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL REFERENCES analyses(id),
     track_id INTEGER NOT NULL, timestamp TEXT NOT NULL, frame_index INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','confirmed','false_positive')),
-    note TEXT NOT NULL DEFAULT '', updated_at TEXT, detection_confidence REAL, stationary_seconds REAL
+    note TEXT NOT NULL DEFAULT '', updated_at TEXT, detection_confidence REAL, stationary_seconds REAL, review_context TEXT
   );
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS users (
@@ -61,11 +61,15 @@ for (const name of ["detection_confidence", "stationary_seconds"]) {
   if (!occurrenceColumns.has(name))
     db.exec(`ALTER TABLE occurrences ADD COLUMN ${name} REAL`);
 }
+if (!occurrenceColumns.has("review_context"))
+  db.exec("ALTER TABLE occurrences ADD COLUMN review_context TEXT");
 db.prepare(
   "UPDATE jobs SET status='failed', stage='failed', error='O servidor foi reiniciado durante o processamento. Inicie uma nova análise.' WHERE status='running'",
 ).run();
 
 export interface Frame {
+  flock_context?: Record<string, unknown> | null;
+  alerts_suppressed?: boolean;
   path: string;
   timestamp: string;
   detection_count: number;
@@ -74,6 +78,7 @@ export interface Frame {
   sha256: string;
 }
 export interface Track {
+  candidate_contexts?: Record<string, unknown>[];
   track_id: number;
   first_seen: string;
   last_seen: string;
@@ -83,6 +88,12 @@ export interface Track {
   max_stationary_seconds: number;
 }
 export interface Report {
+  alert_policy?: {
+    rest_schedule: unknown;
+    flock_profile?: unknown;
+    flock_rules?: unknown;
+    timezone?: string;
+  };
   schema_version: number;
   analysis_id: string;
   created_at: string;
@@ -123,6 +134,7 @@ export type AnalysisRow = {
   data: string;
 };
 export type OccurrenceRow = {
+  review_context: string | null;
   id: string;
   analysis_id: string;
   track_id: number;
@@ -225,8 +237,17 @@ export function importReport(reportPath: string, customName?: string) {
         const index = report.frames.findIndex((f) => f.timestamp === timestamp);
         if (index >= 0)
           db.prepare(
-            "INSERT OR IGNORE INTO occurrences(id,analysis_id,track_id,timestamp,frame_index) VALUES(?,?,?,?,?)",
-          ).run(id, report.analysis_id, track.track_id, timestamp, index);
+            "INSERT OR IGNORE INTO occurrences(id,analysis_id,track_id,timestamp,frame_index,review_context) VALUES(?,?,?,?,?,?)",
+          ).run(
+            id,
+            report.analysis_id,
+            track.track_id,
+            timestamp,
+            index,
+            track.candidate_contexts?.[n]
+              ? JSON.stringify(track.candidate_contexts[n])
+              : null,
+          );
       });
     }
     db.exec("COMMIT");

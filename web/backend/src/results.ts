@@ -121,6 +121,7 @@ export function detail(row: AnalysisRow) {
     summary: report.summary,
     dimensions: report.image_dimensions,
     roi: report.region_of_interest,
+    alertPolicy: report.alert_policy || null,
     parameters: report.sequence_parameters,
     detector: report.detector_parameters,
     model: report.model,
@@ -131,6 +132,7 @@ export function detail(row: AnalysisRow) {
       const candidates = birds.filter(
         (d) => d.state === "stationary_candidate",
       ).length;
+      const resting = birds.filter((d) => d.state === "resting").length;
       return {
         index,
         timestamp: frame.timestamp,
@@ -138,7 +140,10 @@ export function detail(row: AnalysisRow) {
         detections: frame.detection_count,
         rawDetections: frame.raw_detection_count,
         candidates,
-        tracking: birds.length - candidates,
+        resting,
+        alertsSuppressed: frame.alerts_suppressed || false,
+        flockContext: frame.flock_context || null,
+        tracking: birds.length - candidates - resting,
         imageUrl: `/api/analyses/${row.id}/frames/${index}/image`,
         annotatedUrl: `/api/analyses/${row.id}/frames/${index}/image?annotated=1`,
       };

@@ -7,6 +7,7 @@ export interface Summary {
   candidate_events: number;
   tracks_lost: number;
   warning: string;
+  frames_with_suppressed_alerts?: number;
 }
 export interface User {
   id: string;
@@ -29,6 +30,9 @@ export interface Analysis {
   thumbnail: string;
 }
 export interface Frame {
+  flockContext?: FlockContext | null;
+  resting?: number;
+  alertsSuppressed?: boolean;
   index: number;
   timestamp: string;
   filename: string;
@@ -78,6 +82,7 @@ export interface FrameData {
   originalAvailable: boolean;
 }
 export interface Occurrence {
+  reviewContext?: ReviewContext | null;
   id: string;
   analysis_id: string;
   analysis_name: string;
@@ -99,6 +104,7 @@ export interface Dataset {
   thumbnail: string;
 }
 export interface AnalysisDefaults {
+  flockProfile: FlockProfile;
   captureIntervalSeconds: number;
   stationaryMinutes: number;
 }
@@ -115,6 +121,8 @@ export interface Job {
   error: string | null;
 }
 export interface Settings {
+  flockProfile: FlockProfile;
+  restSchedule: RestSchedule;
   datasetRoot: string;
   database: string;
   python: string;
@@ -122,6 +130,11 @@ export interface Settings {
   detectorAvailable: boolean;
   device: string;
   inference: { detector: string; detector_imgsz: number; confidence: number };
+}
+export interface RestSchedule {
+  enabled: boolean;
+  timezone: string;
+  periods: { start: string; end: string }[];
 }
 export type Page =
   | "overview"
@@ -132,3 +145,33 @@ export type Page =
   | "reports"
   | "about"
   | "settings";
+
+export interface FlockProfile {
+  enabled: boolean;
+  name: string;
+  startDate: string | null;
+  plannedEndDate: string | null;
+  contextualReview: boolean;
+}
+export interface FlockContext {
+  start_date?: string;
+  planned_end_date?: string;
+  name: string;
+  age_days: number;
+  capture_date: string;
+  cycle_status: "before_start" | "in_cycle" | "after_planned_end";
+  age_band: "before_start" | "under_25_days" | "from_25_days";
+  planned_cycle_days: number;
+}
+export interface ReviewContext {
+  priority: "priority" | "standard" | "context";
+  reason: string;
+  evidence_timestamp: string;
+  frame_index: number;
+  flock_age_days: number | null;
+  flock_name: string | null;
+  group_activity: string;
+  measured_peers: number;
+  active_peer_fraction: number | null;
+  experimental: boolean;
+}

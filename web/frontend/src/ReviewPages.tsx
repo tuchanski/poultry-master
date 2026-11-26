@@ -39,6 +39,9 @@ import {
 import { Panel, Badge, Empty, Loading, ErrorBox, Metric } from "./components";
 import { useModal } from "./useModal";
 import { AccountSettings } from "./Auth";
+import RestSchedule from "./RestSchedule";
+import FlockSettings from "./FlockSettings";
+import { ReviewContextInfo, priorityOrder } from "./FlockContext";
 
 type Notify = (message: string, error?: boolean) => void;
 export function History({
@@ -256,13 +259,17 @@ export function Occurrences({
   useEffect(() => {
     setPageNumber(0);
   }, [scope, status, search, analysis?.id]);
-  const filtered = data.data.filter(
-    (e) =>
-      (status === "all" || e.status === status) &&
-      `${e.track_id} ${analysisLabel(e.analysis_name)} ${e.analysis_name}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
+  const filtered = [...data.data]
+    .sort(
+      (a, b) => priorityOrder(a.reviewContext) - priorityOrder(b.reviewContext),
+    )
+    .filter(
+      (e) =>
+        (status === "all" || e.status === status) &&
+        `${e.track_id} ${analysisLabel(e.analysis_name)} ${e.analysis_name}`
+          .toLowerCase()
+          .includes(search.toLowerCase()),
+    );
   const visible = filtered.slice(pageNumber * 12, (pageNumber + 1) * 12);
   async function save() {
     if (!editing) return;
@@ -384,6 +391,21 @@ export function Occurrences({
                   </span>
                 </div>
                 {event.note && <blockquote>{event.note}</blockquote>}
+                <ReviewContextInfo value={event.reviewContext} />
+                {event.reviewContext &&
+                  event.reviewContext.frame_index !== event.frame_index && (
+                    <button
+                      className="text-button"
+                      onClick={() =>
+                        openEvent({
+                          ...event,
+                          frame_index: event.reviewContext!.frame_index,
+                        })
+                      }
+                    >
+                      Ver foto usada na prioridade <Maximize2 size={14} />
+                    </button>
+                  )}
                 <div className="occurrence-actions">
                   <button
                     className="button secondary"
@@ -754,6 +776,16 @@ export function SettingsPage({
         settings.data && (
           <div className="settings-grid">
             <AccountSettings user={user} notify={notify} />
+            <FlockSettings
+              value={settings.data.flockProfile}
+              onSaved={settings.refresh}
+              notify={notify}
+            />
+            <RestSchedule
+              value={settings.data.restSchedule}
+              onSaved={settings.refresh}
+              notify={notify}
+            />
             <Panel
               title="Onde estão as capturas?"
               subtitle="Pasta onde as fotos da granja estão organizadas."

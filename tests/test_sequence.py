@@ -68,6 +68,43 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual(len(tracks), 2)
         self.assertEqual(len({row["track_id"] for row in by_frame[-1]}), 2)
 
+    def test_stationary_threshold_requires_the_full_duration(self):
+        frames = [self.frame(second, [[0, 0, 10, 10]])
+                  for second in (0, 30, 59.999, 60)]
+        tracks, observations, _ = analyze_detections(frames, self.settings)
+        self.assertEqual(observations[-2]["state"], "tracking")
+        self.assertEqual(observations[-1]["stationary_seconds"], 60)
+        self.assertEqual(observations[-1]["state"], "stationary_candidate")
+        self.assertEqual(len(tracks[0]["candidate_events"]), 1)
+
+    def test_exact_session_gap_keeps_the_track_and_caps_credit(self):
+        frames = [self.frame(second, [[0, 0, 10, 10]]) for second in (0, 180)]
+        tracks, observations, _ = analyze_detections(frames, self.settings)
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual([row["session_id"] for row in observations], [1, 1])
+        self.assertEqual(observations[-1]["elapsed_seconds"], 180)
+        self.assertEqual(observations[-1]["stationary_seconds"], 30)
+        self.assertEqual(observations[-1]["state"], "tracking")
+
+    def test_duration_alone_does_not_bypass_minimum_observations(self):
+        settings = {**self.settings, "minimum_stationary_observations": 3}
+        frames = [self.frame(second, [[0, 0, 10, 10]]) for second in (0, 30, 60, 90)]
+        _, observations, _ = analyze_detections(frames, settings)
+        self.assertEqual(observations[2]["stationary_seconds"], 60)
+        self.assertEqual(observations[2]["state"], "tracking")
+        self.assertEqual(observations[3]["state"], "stationary_candidate")
+
+    def test_invalid_stationary_duration_is_rejected(self):
+        for duration in (0, -1, float("nan"), float("inf")):
+            with self.subTest(duration=duration):
+                args = SimpleNamespace(
+                    **{key: value for key, value in self.settings.items()
+                       if key != "session_gap_seconds"}, session_gap_minutes=3,
+                )
+                args.stationary_minutes = duration
+                with self.assertRaisesRegex(ValueError, "stationary_minutes"):
+                    analyze_sequence.sequence_settings(args)
+
     def test_sequence_writes_outputs_without_a_classifier(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -21,6 +21,8 @@ from src.preparation.common import file_hash
 from src.sequence import analyze_detections
 from src.pipeline import detect_birds
 from src.configuration import sequence_defaults
+from src.alert_policy import RestPolicy
+from src.flock_policy import FlockPolicy, RULES as FLOCK_RULES
 
 os.environ["YOLO_CONFIG_DIR"] = str(ROOT / "outputs/ultralytics")
 
@@ -189,6 +191,11 @@ def write_csv(path, observations):
         "normalized_motion",
         "stationary_seconds",
         "state",
+        "alerts_suppressed",
+        "suppression_reason",
+        "flock_age_days",
+        "group_activity",
+        "review_priority",
     ]
     with path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)
@@ -213,6 +220,11 @@ def write_csv(path, observations):
                     "normalized_motion": observation["normalized_motion"],
                     "stationary_seconds": observation["stationary_seconds"],
                     "state": observation["state"],
+                    "alerts_suppressed": observation.get("alerts_suppressed", False),
+                    "suppression_reason": observation.get("suppression_reason"),
+                    "flock_age_days": observation.get("flock_age_days"),
+                    "group_activity": observation.get("group_activity"),
+                    "review_priority": observation.get("review_priority", "standard"),
                 }
             )
 
@@ -233,6 +245,12 @@ def run(args):
     settings = sequence_settings(args)
     config = args.config.resolve()
     config_data = json.loads(config.read_text(encoding="utf-8"))
+    supplied_schedule = getattr(args, "rest_schedule", None)
+    rest_policy = RestPolicy(supplied_schedule if supplied_schedule is not None else config_data.get("alerting", {}).get("rest_schedule"))
+    settings["rest_schedule"] = rest_policy.schedule
+    supplied_flock = getattr(args, "flock_profile", None)
+    flock_policy = FlockPolicy(supplied_flock if supplied_flock is not None else config_data.get("alerting", {}).get("flock_profile"), rest_policy.schedule["timezone"])
+    settings["flock_profile"] = flock_policy.profile
     inference = config_data["inference"]
     if args.device:
         inference["device"] = args.device
@@ -267,6 +285,8 @@ def run(args):
                 "path": str(source),
                 "sha256": file_hash(source),
                 "timestamp": row["timestamp"].isoformat(),
+                "alerts_suppressed": rest_policy.contains(row["timestamp"]),
+                "flock_context": flock_policy.context(row["timestamp"]),
                 "detection_count": len(detections),
                 "raw_detection_count": raw_detection_count,
                 "detection_limit_reached": limit_reached,
@@ -302,6 +322,7 @@ def run(args):
             "tracks_with_candidate_events": candidate_tracks,
             "candidate_events": sum(len(track["candidate_events"]) for track in track_summaries),
             "tracks_lost": sum(track["final_state"] == "lost" for track in track_summaries),
+            "frames_with_suppressed_alerts": sum(frame["alerts_suppressed"] for frame in frame_metadata),
             "warning": (
                 "Imobilidade aparente nas capturas observadas. Cada candidato exige "
                 "verificação humana; o resultado não confirma óbito."
@@ -320,7 +341,8 @@ def run(args):
                 key: inference[key]
                 for key in ("device", "detector_imgsz", "confidence", "iou", "max_det")
             },
-            "sequence_parameters": settings,
+            "sequence_parameters": {key: value for key, value in settings.items() if key not in {"rest_schedule", "flock_profile"}},
+            "alert_policy": {"rest_schedule": rest_policy.schedule, "flock_profile": flock_policy.profile, "flock_rules": FLOCK_RULES, "timezone": rest_policy.schedule["timezone"]},
             "region_of_interest": args.roi,
             "visualization_parameters": {
                 "candidates_only": args.candidates_only,

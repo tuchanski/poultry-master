@@ -2,6 +2,8 @@
 
 import math
 from datetime import datetime
+from src.alert_policy import RestPolicy
+from src.flock_policy import FlockPolicy
 
 
 def _center(box):
@@ -64,8 +66,14 @@ def analyze_detections(frames, settings):
     min_observations = settings["minimum_stationary_observations"]
     tracks, observations, by_frame = [], [], []
     session_id = 1
+    rest_policy = RestPolicy(settings.get("rest_schedule"))
+    flock_policy = FlockPolicy(settings.get("flock_profile"), rest_policy.schedule["timezone"])
+    rest_epoch = 0
 
     for frame_index, frame in enumerate(frames):
+        resting = rest_policy.contains(frame["timestamp"])
+        if frame_index and rest_policy.intersects(frames[frame_index - 1]["timestamp"], frame["timestamp"]):
+            rest_epoch += 1
         if frame_index and (
             frame["timestamp"] - frames[frame_index - 1]["timestamp"]
         ).total_seconds() > settings["session_gap_seconds"]:
@@ -105,8 +113,10 @@ def analyze_detections(frames, settings):
                     "stationary_observations": 0,
                     "stationary_since": None,
                     "candidate_events": [],
+                    "candidate_contexts": [],
                     "observations": 0,
                     "max_stationary_seconds": 0.0,
+                    "rest_epoch": rest_epoch,
                 }
                 tracks.append(track)
                 motion = None
@@ -120,10 +130,18 @@ def analyze_detections(frames, settings):
                     (timestamp - datetime.fromisoformat(track["last_seen"])).total_seconds(),
                 )
                 observed_credit = min(elapsed, interval_seconds)
-                if motion <= motion_threshold:
+                if resting or track["rest_epoch"] != rest_epoch:
+                    track["stationary_since"] = None
+                    track["stationary_seconds"] = 0.0
+                    track["stationary_observations"] = 0
+                    track["state"] = "tracking"
+                elif motion <= motion_threshold:
                     if track["stationary_since"] is None:
                         track["stationary_since"] = track["last_seen"]
-                    track["stationary_seconds"] += observed_credit
+                    # Match datetime's microsecond precision to avoid threshold drift.
+                    track["stationary_seconds"] = round(
+                        track["stationary_seconds"] + observed_credit, 6
+                    )
                     track["stationary_observations"] += 1
                 else:
                     track["stationary_since"] = None
@@ -137,8 +155,11 @@ def analyze_detections(frames, settings):
                 track["last_frame"] = frame_index
                 track["box"] = box
                 track["missed_frames"] = 0
+                track["rest_epoch"] = rest_epoch
 
-            if (
+            if resting:
+                track["state"] = "resting"
+            elif (
                 track["stationary_seconds"] >= stationary_seconds
                 and track["stationary_observations"] >= min_observations
             ):
@@ -160,9 +181,12 @@ def analyze_detections(frames, settings):
                 "normalized_motion": None if motion is None else round(motion, 5),
                 "stationary_seconds": round(track["stationary_seconds"], 3),
                 "state": track["state"],
+                "alerts_suppressed": resting,
+                "suppression_reason": "scheduled_rest" if resting else None,
             }
             observations.append(row)
-            current.append({**row, "box": box})
+            current.append(row)
+        flock_policy.annotate(current, frame["timestamp"], frame_index, tracks, motion_threshold)
         by_frame.append(current)
 
     summaries = []
@@ -176,6 +200,7 @@ def analyze_detections(frames, settings):
                 "final_state": track["state"],
                 "observations": track["observations"],
                 "candidate_events": track["candidate_events"],
+                "candidate_contexts": track["candidate_contexts"],
                 "max_stationary_seconds": round(track["max_stationary_seconds"], 3),
                 "current_stationary_seconds": round(track["stationary_seconds"], 3),
             }

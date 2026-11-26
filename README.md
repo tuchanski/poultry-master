@@ -74,6 +74,21 @@ credenciais. Para trocar a senha, acesse **Configurações → Minha conta**; pa
 encerrar o acesso, use **Sair** na barra lateral. As análises, fotos e arquivos
 exportados exigem uma sessão autenticada.
 
+Em **Configurações → Horário de descanso**, informe os períodos reais de luzes
+apagadas ou repouso. Com a pausa ativada, as fotos continuam sendo analisadas,
+mas não geram novas ocorrências de imobilidade nesses períodos. A contagem
+recomeça após o retorno. É necessário informar início e fim; a sugestão de
+início às 23h não ativa a pausa sozinha. Análises anteriores são preservadas e
+precisam ser refeitas para aplicar uma nova configuração.
+
+Em **Configurações → Dados do lote**, cadastre nome, início/alojamento e previsão
+de finalização. A previsão sugere 40 dias após o início e pode ser alterada.
+A idade é calculada pela data de captura de cada foto. A opção experimental de
+priorização destaca imobilidade individual enquanto o grupo se movimenta e
+contextualiza a pouca movimentação coletiva a partir de 25 dias. Ela não altera
+o detector, não descarta ocorrências por idade e precisa ser calibrada com dados
+da granja. O histórico conserva os dados do lote usados em cada execução.
+
 As fotos são procuradas em `~/Documents/granja/<lote>/`. É possível alterar
 essa pasta em **Configurações**. Relatórios que ainda apontam para o Desktop
 são associados aos arquivos pelo nome do lote e da captura. Os originais e

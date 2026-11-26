@@ -85,6 +85,8 @@ torchvision==0.23.0
     #   ultralytics
 typing-extensions==4.16.0
     # via torch
+tzdata==2026.6
+    # via -r requirements-macos.in
 ultralytics==8.3.203
     # via -r requirements-macos.in
 ultralytics-thop==2.2.2

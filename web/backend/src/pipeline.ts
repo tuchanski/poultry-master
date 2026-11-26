@@ -4,6 +4,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ROOT, DATA, db, importReport } from "./store.js";
+import { getRestSchedule } from "./alerting.js";
+import { getFlockProfile } from "./flock.js";
 
 export const parameters = z.object({
   name: z.string().trim().min(1).max(100).default("Nova sequência"),
@@ -95,7 +97,16 @@ export function createJob(
   const output = path.join(ROOT, "outputs", `web-${id}`);
   mkdirSync(path.join(DATA, "jobs"), { recursive: true });
   const jobConfig = path.join(DATA, "jobs", `${id}.json`);
-  writeFileSync(jobConfig, JSON.stringify({ ...config, ...input, output }));
+  writeFileSync(
+    jobConfig,
+    JSON.stringify({
+      ...config,
+      ...input,
+      output,
+      restSchedule: getRestSchedule(),
+      flockProfile: getFlockProfile(),
+    }),
+  );
   db.prepare(
     "INSERT INTO jobs(id,name,status,stage,total,created_at) VALUES(?,?,'running','validating',?,?)",
   ).run(id, config.name, input.total, new Date().toISOString());

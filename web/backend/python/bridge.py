@@ -45,6 +45,8 @@ def run(config):
         images_dir=directory, manifest=manifest, output=Path(config["output"]),
         config=ROOT / "config.json", device=None, confidence=None,
         candidates_only=True, hide_labels=True, **defaults,
+        rest_schedule=config.get("restSchedule"),
+        flock_profile=config.get("flockProfile"),
     )
     detect = pipeline.detect_birds
     analyze = pipeline.analyze_detections

@@ -87,11 +87,13 @@ export function EvolutionChart({ analysis }: { analysis: Detail }) {
 export function Distribution({
   tracking,
   candidates,
+  resting = 0,
 }: {
   tracking: number;
   candidates: number;
+  resting?: number;
 }) {
-  const total = tracking + candidates;
+  const total = tracking + candidates + resting;
   return (
     <div className="distribution">
       <div className="donut">
@@ -101,6 +103,7 @@ export function Distribution({
               data={[
                 { value: tracking, name: "Em acompanhamento" },
                 { value: candidates, name: "Verificar" },
+                { value: resting, name: "Descanso programado" },
               ]}
               dataKey="value"
               innerRadius="70%"
@@ -113,6 +116,7 @@ export function Distribution({
             >
               <Cell fill="#bdf550" />
               <Cell fill="#ef4444" />
+              <Cell fill="#a8d5fa" />
             </Pie>
           </PieChart>
         </ResponsiveContainer>
@@ -122,6 +126,12 @@ export function Distribution({
         </div>
       </div>
       <div className="distribution-legend">
+        {resting > 0 && (
+          <div>
+            <span className="legend-square tracking" /> Descanso
+            <strong>{resting}</strong>
+          </div>
+        )}
         <div>
           <span className="legend-square lime" />
           Em observação<strong>{tracking}</strong>

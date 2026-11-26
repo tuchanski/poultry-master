@@ -348,6 +348,36 @@ test("persiste verificação humana após reinício e reimportação", async () 
   const list = await (await request("/analyses")).json();
   assert.equal(list[0].pending, 0);
 });
+test("salva o descanso com horário completo, persiste após reiniciar e não altera análises antigas", async () => {
+  const schedule = {
+    enabled: true,
+    timezone: "America/Sao_Paulo",
+    periods: [{ start: "23:00", end: "00:00" }],
+  };
+  const save = (restSchedule: unknown) =>
+    request("/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ restSchedule }),
+    });
+  for (const invalid of [
+    { ...schedule, periods: [] },
+    { ...schedule, periods: [{ start: "23:00", end: "" }] },
+    { ...schedule, periods: [{ start: "23:00", end: "23:00" }] },
+    { ...schedule, timezone: "invalid/zone" },
+  ])
+    assert.equal((await save(invalid)).status, 400);
+  assert.equal((await save(schedule)).status, 200);
+  await stop();
+  url = "";
+  await start();
+  const settings = await (await request("/settings")).json();
+  assert.deepEqual(settings.restSchedule, schedule);
+  const previous = await (await request(`/analyses/${analysisId}`)).json();
+  assert.equal(previous.frames[1].candidates, 1);
+  assert.equal(previous.frames[1].alertsSuppressed, false);
+  assert.equal((await save({ ...schedule, enabled: false })).status, 200);
+});
 test("rejeita uploads inválidos, parâmetros fora de limite e origens externas", async () => {
   const corrupted = new FormData();
   corrupted.append(
@@ -407,6 +437,114 @@ test("exporta números verificáveis, aplica período e não exporta diagnóstic
   assert.equal(sync.imported, 0);
 });
 
+test("valida o cadastro do lote, persiste as datas e preserva o contexto das análises já importadas", async () => {
+  const flockProfile = {
+    enabled: true,
+    name: "Lote de teste",
+    startDate: "2026-09-25",
+    plannedEndDate: "2026-11-04",
+    contextualReview: true,
+  };
+  const save = (value: unknown) =>
+    request("/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ flockProfile: value }),
+    });
+  for (const invalid of [
+    { ...flockProfile, startDate: null },
+    { ...flockProfile, startDate: "2026-02-30" },
+    { ...flockProfile, plannedEndDate: "2026-09-25" },
+    { ...flockProfile, name: "" },
+  ])
+    assert.equal((await save(invalid)).status, 400);
+  assert.equal((await save(flockProfile)).status, 200);
+  await stop();
+  url = "";
+  await start();
+  assert.deepEqual(
+    (await (await request("/settings")).json()).flockProfile,
+    flockProfile,
+  );
+  assert.deepEqual(
+    (await (await request("/analysis-defaults")).json()).flockProfile,
+    flockProfile,
+  );
+  const old = await (await request(`/analyses/${analysisId}`)).json();
+  assert.equal(old.frames[0].flockContext, null);
+  const report = JSON.parse(
+    readFileSync(path.join(outputs, "fixture", "report.json"), "utf8"),
+  );
+  report.analysis_id = "flock-context-fixture";
+  report.alert_policy = {
+    flock_profile: flockProfile,
+    rest_schedule: {
+      enabled: false,
+      timezone: "America/Sao_Paulo",
+      periods: [],
+    },
+  };
+  for (const frame of report.frames)
+    frame.flock_context = {
+      name: flockProfile.name,
+      age_days: 25,
+      capture_date: "2026-10-20",
+      cycle_status: "in_cycle",
+      age_band: "from_25_days",
+      planned_cycle_days: 40,
+    };
+  report.tracks[0].candidate_contexts = [
+    {
+      priority: "priority",
+      reason: "stationary_while_group_moves",
+      evidence_timestamp: timestamps[1],
+      frame_index: 1,
+      flock_age_days: 25,
+      flock_name: flockProfile.name,
+      group_activity: "active",
+      measured_peers: 6,
+      active_peer_fraction: 1,
+      experimental: true,
+    },
+  ];
+  mkdirSync(path.join(outputs, "flock-context"), { recursive: true });
+  writeFileSync(
+    path.join(outputs, "flock-context", "report.json"),
+    JSON.stringify(report),
+  );
+  writeFileSync(
+    path.join(outputs, "flock-context", "tracks.csv"),
+    readFileSync(path.join(outputs, "fixture", "tracks.csv")),
+  );
+  assert.equal(
+    (await request("/analyses/sync", { method: "POST" })).status,
+    200,
+  );
+  const events = await (
+    await request("/occurrences?analysis=flock-context-fixture")
+  ).json();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].reviewContext.priority, "priority");
+  assert.equal(events[0].reviewContext.flock_age_days, 25);
+  assert.equal(
+    (
+      await save({
+        ...flockProfile,
+        name: "Próximo lote",
+        startDate: "2026-11-26",
+        plannedEndDate: "2027-01-05",
+      })
+    ).status,
+    200,
+  );
+  const previous = await (
+    await request("/analyses/flock-context-fixture")
+  ).json();
+  assert.equal(previous.alertPolicy.flock_profile.name, "Lote de teste");
+  assert.equal(previous.frames[0].flockContext.age_days, 25);
+  assert.equal((await save({ ...flockProfile, enabled: false })).status, 200);
+});
+
 test(
   "executa inferência Python completa pelo upload e permite cancelar um trabalho",
   {
@@ -421,6 +559,65 @@ test(
       .sort()
       .slice(0, 2);
     assert.equal(names.length, 2);
+    const originalSettings = await (await request("/settings")).json();
+    const clock = (ms: number) =>
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: "America/Sao_Paulo",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).format(new Date(ms));
+    const stamps = names.map((name) => Number(name.split("_")[1]));
+    const dateParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(stamps[0]));
+    const field = (key: string) => dateParts.find((p) => p.type === key)!.value;
+    const captureDay = `${field("year")}-${field("month")}-${field("day")}`;
+    const shifted = (n: number) => {
+      const day = new Date(`${captureDay}T12:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + n);
+      return day.toISOString().slice(0, 10);
+    };
+    const flockProfile = {
+      enabled: true,
+      name: "Lote de inferência real",
+      startDate: shifted(-28),
+      plannedEndDate: shifted(12),
+      contextualReview: true,
+    };
+    assert.equal(
+      (
+        await request("/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ flockProfile }),
+        })
+      ).status,
+      200,
+    );
+    const restSchedule = {
+      enabled: true,
+      timezone: "America/Sao_Paulo",
+      periods: [
+        {
+          start: clock(Math.min(...stamps) - 60000),
+          end: clock(Math.max(...stamps) + 60000),
+        },
+      ],
+    };
+    assert.equal(
+      (
+        await request("/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ restSchedule }),
+        })
+      ).status,
+      200,
+    );
     const body = new FormData();
     names.forEach((name) =>
       body.append(
@@ -433,6 +630,14 @@ test(
     );
     body.append("name", "Teste isolado de inferência real");
     body.append("captureIntervalSeconds", "45");
+    body.append(
+      "flockProfile",
+      JSON.stringify({ ...flockProfile, enabled: false }),
+    );
+    body.append(
+      "restSchedule",
+      JSON.stringify({ ...restSchedule, enabled: false }),
+    );
     const response = await request("/jobs/upload", { method: "POST", body });
     assert.equal(
       response.status,
@@ -457,6 +662,17 @@ test(
       assert.equal(details.kind, "real");
       assert.equal(details.originalsAvailable, true);
       assert.equal(details.classifications.dead, null);
+      assert.deepEqual(details.alertPolicy.rest_schedule, restSchedule);
+      assert.deepEqual(details.alertPolicy.flock_profile, flockProfile);
+      assert.equal(details.frames[0].flockContext.age_days, 28);
+      assert.equal(details.frames[0].flockContext.age_band, "from_25_days");
+      assert.equal(details.summary.frames_with_suppressed_alerts, 2);
+      assert.ok(details.frames.every((frame: any) => frame.alertsSuppressed));
+      assert.equal(details.summary.candidate_events, 0);
+      const occurrences = await (
+        await request(`/occurrences?analysis=${job.analysis_id}`)
+      ).json();
+      assert.equal(occurrences.length, 0);
       const configured = JSON.parse(
         readFileSync(path.join(root, "config.json"), "utf8"),
       );
@@ -479,6 +695,17 @@ test(
           details.summary.raw_detections_total > 0,
           "O detector deve localizar aves nas capturas reais.",
         );
+      if (process.env.POULTRY_SMOKE_SOURCE) {
+        const frame = await (
+          await request(`/analyses/${job.analysis_id}/frames/0`)
+        ).json();
+        assert.ok(frame.detections.length > 0);
+        assert.ok(
+          frame.detections.every(
+            (d: any) => d.state === "resting" && d.stationarySeconds === 0,
+          ),
+        );
+      }
       const csv = await request(`/analyses/${job.analysis_id}/export/tracks`);
       assert.equal(csv.status, 200);
       const json = await request(`/analyses/${job.analysis_id}/export/report`);
@@ -511,6 +738,14 @@ test(
         "Um cancelamento não deve ser apresentado como análise concluída.",
       );
     } finally {
+      await request("/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          restSchedule: originalSettings.restSchedule,
+          flockProfile: originalSettings.flockProfile,
+        }),
+      });
       rmSync(output, { recursive: true, force: true });
     }
   },

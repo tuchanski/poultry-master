@@ -15,6 +15,7 @@ import { number, date, time } from "./api";
 import { Metric, Panel, Badge, Empty } from "./components";
 import Viewer from "./Viewer";
 import { EvolutionChart, Distribution } from "./Charts";
+import { FlockContext, priorityOrder } from "./FlockContext";
 
 interface Props {
   analysis: Detail;
@@ -31,7 +32,11 @@ export default function Dashboard({
   openEvent,
 }: Props) {
   const last = analysis.frames.at(-1)!;
-  const pending = occurrences.filter((o) => o.status === "pending");
+  const pending = occurrences
+    .filter((o) => o.status === "pending")
+    .sort(
+      (a, b) => priorityOrder(a.reviewContext) - priorityOrder(b.reviewContext),
+    );
   const eventFrame = analysis.frames.findIndex((f) => f.candidates > 0);
   return (
     <>
@@ -49,6 +54,7 @@ export default function Dashboard({
           </span>
         </div>
       </div>
+      <FlockContext value={last.flockContext} />
       <div className="metric-grid">
         <Metric
           label="Aves na última foto"
@@ -188,7 +194,11 @@ export default function Dashboard({
           title="Resumo da última foto"
           subtitle="Aves identificadas e sinais para conferir"
         >
-          <Distribution tracking={last.tracking} candidates={last.candidates} />
+          <Distribution
+            tracking={last.tracking}
+            candidates={last.candidates}
+            resting={last.resting}
+          />
           <div className="health-note">
             <ShieldCheck size={18} />
             <p>
@@ -198,6 +208,16 @@ export default function Dashboard({
           </div>
         </Panel>
       </div>
+      {!!analysis.summary.frames_with_suppressed_alerts && (
+        <div className="review-banner neutral">
+          <Clock3 size={19} />
+          <p>
+            Em {analysis.summary.frames_with_suppressed_alerts} fotos desta
+            análise, os alertas de imobilidade foram pausados por descanso
+            programado. A contagem recomeça após o descanso.
+          </p>
+        </div>
+      )}
       <div className="bottom-strip">
         <span>
           <Activity size={16} /> Monitoramento automático por fotos

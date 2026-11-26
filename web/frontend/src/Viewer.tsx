@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { api, number, percent, time } from "./api";
 import { Badge, ErrorBox } from "./components";
+import { FlockContext } from "./FlockContext";
 import type { Detail, Detection, FrameData } from "./types";
 
 export default function Viewer({
@@ -127,7 +128,7 @@ export default function Viewer({
       filter === "all" ||
       (filter === "candidates"
         ? d.state === "stationary_candidate"
-        : d.state !== "stationary_candidate"),
+        : d.state === "tracking"),
   );
   function zoomTo(value: number) {
     setZoom(Math.max(1, Math.min(5, value)));
@@ -204,6 +205,7 @@ export default function Viewer({
           </select>
         </label>
       </div>
+      <FlockContext value={frame.flockContext} />
       <div
         className={`viewer-body ${selected && !compact ? "with-inspector" : ""}`}
       >
@@ -387,8 +389,16 @@ export default function Viewer({
             {width} × {height}
           </div>
           <div className="hud hud-bottom">
-            <span className="legend-square candidate" />
-            {frame.candidates} sinais
+            <span
+              className={
+                frame.alertsSuppressed
+                  ? "legend-square tracking"
+                  : "legend-square candidate"
+              }
+            />
+            {frame.alertsSuppressed
+              ? "Descanso programado"
+              : `${frame.candidates} sinais`}
             <span className="hud-divider" />
             <span className="legend-square tracking" />
             {number(frame.detections)} aves na área monitorada
@@ -409,9 +419,11 @@ export default function Viewer({
             annotations &&
             birds.length === 0 && (
               <div className="no-candidates">
-                {filter === "candidates"
-                  ? "Nenhum sinal para verificar nesta foto"
-                  : "Nenhuma ave identificada com este filtro"}
+                {frame.alertsSuppressed
+                  ? "Alertas pausados durante o descanso programado"
+                  : filter === "candidates"
+                    ? "Nenhum sinal para verificar nesta foto"
+                    : "Nenhuma ave identificada com este filtro"}
                 {candidateFrame >= 0 && filter === "candidates" && (
                   <button onClick={() => go(candidateFrame)}>
                     Ir ao primeiro evento
@@ -457,14 +469,16 @@ export default function Viewer({
             </div>
             <img
               src={`/api/analyses/${analysis.id}/frames/${index}/crop/${selected.trackId}`}
-              alt={`Recorte da ave na registro ${selected.trackId}`}
+              alt={`Recorte da ave do registro ${selected.trackId}`}
             />
             <Badge
               tone={selected.state === "stationary_candidate" ? "red" : "blue"}
             >
-              {selected.state === "stationary_candidate"
-                ? "Imobilidade aparente"
-                : "Em observação"}
+              {selected.state === "resting"
+                ? "Descanso programado"
+                : selected.state === "stationary_candidate"
+                  ? "Imobilidade aparente"
+                  : "Em observação"}
             </Badge>
             <dl>
               <div>

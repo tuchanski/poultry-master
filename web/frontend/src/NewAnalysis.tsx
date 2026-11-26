@@ -489,6 +489,15 @@ export default function NewAnalysis({
                   </p>
                 )
               )}
+              {presets.data?.flockProfile.enabled && (
+                <div className="inline-notice">
+                  <Images size={16} />
+                  <span>
+                    Lote: {presets.data.flockProfile.name}. A idade será
+                    calculada pelo horário de cada foto.
+                  </span>
+                </div>
+              )}
               <div className="analysis-total">
                 <span>Capturas selecionadas</span>
                 <strong>{number(total)}</strong>

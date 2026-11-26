@@ -191,6 +191,13 @@ export default function About({
             no banco de dados. As fotos originais são preservadas, e os
             resultados podem ser consultados e exportados na página Relatórios.
           </p>
+          <p>
+            Em Configurações, o Horário de descanso permite pausar os alertas de
+            imobilidade nos períodos informados pelo administrador. As fotos
+            continuam salvas, e o tempo de imobilidade recomeça após o retorno.
+            O sistema não presume que aves paradas estejam dormindo fora desse
+            horário.
+          </p>
           <details className="about-technical">
             <summary>Detalhes técnicos do processamento</summary>
             <dl className="about-definitions">
@@ -227,6 +234,41 @@ export default function About({
               </div>
             </dl>
           </details>
+        </div>
+      </Panel>
+      <Panel title="Idade e contexto do lote" className="about-storage">
+        <div className="about-content">
+          <p>
+            Em Configurações, cadastre o início do lote e a previsão de
+            finalização. A sugestão de ciclo é de 40 dias, editável conforme o
+            planejamento. A idade é calculada no dia de cada foto, e não no dia
+            em que a análise é executada.
+          </p>
+          <p>
+            A priorização experimental compara a imobilidade de uma marcação com
+            o movimento das demais. Uma ave que permanece parada enquanto o
+            grupo se movimenta recebe prioridade de revisão. A partir de 25
+            dias, a pouca movimentação coletiva é apresentada como contexto, sem
+            descartar a ocorrência nem confirmar que é normal.
+          </p>
+          <p>
+            Esses critérios não mudam o detector YOLO e ainda precisam de
+            validação com observações reais da granja. A previsão de finalização
+            não encerra a análise; fotos fora das datas do lote são indicadas
+            para conferência e seguem as regras básicas.
+          </p>
+          <p>
+            Idade, genética, iluminação e ambiente influenciam o comportamento
+            das aves.{" "}
+            <a
+              className="text-button"
+              href="https://efsa.onlinelibrary.wiley.com/doi/full/10.2903/j.efsa.2023.7788"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Referência: avaliação científica da EFSA
+            </a>
+          </p>
         </div>
       </Panel>
       <div className="about-actions">

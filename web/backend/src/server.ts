@@ -30,6 +30,8 @@ import {
 } from "./store.js";
 import { loadAnalysis, detail, frameImage } from "./results.js";
 import { registerAuth, requireUser } from "./auth.js";
+import { getRestSchedule, restScheduleSchema } from "./alerting.js";
+import { getFlockProfile, flockProfileSchema } from "./flock.js";
 import {
   parameters,
   validateImages,
@@ -80,6 +82,7 @@ app.get("/api/analysis-defaults", async (_req, res) => {
   res.json({
     captureIntervalSeconds: defaults.nominal_interval_seconds,
     stationaryMinutes: defaults.stationary_minutes,
+    flockProfile: getFlockProfile(),
   });
 });
 
@@ -176,6 +179,7 @@ function occurrences(id?: string) {
   }
   return rows.map((row) => ({
     ...row,
+    reviewContext: row.review_context ? JSON.parse(row.review_context) : null,
     cropUrl: `/api/analyses/${row.analysis_id}/frames/${row.frame_index}/crop/${row.track_id}`,
     imageUrl: `/api/analyses/${row.analysis_id}/frames/${row.frame_index}/image`,
   }));
@@ -292,24 +296,52 @@ app.get("/api/settings", (_req, res) =>
   res.json({
     datasetRoot: datasetRoot(),
     database: path.join(DATA, "poultry.sqlite"),
+    restSchedule: getRestSchedule(),
+    flockProfile: getFlockProfile(),
     ...pipelineInfo(),
   }),
 );
 app.put("/api/settings", (req, res) => {
   if (isBusy())
-    return res
-      .status(409)
-      .json({ error: "Aguarde a análise terminar antes de alterar a pasta." });
+    return res.status(409).json({
+      error: "Aguarde a análise terminar antes de alterar as configurações.",
+    });
   const value = z
-    .object({ datasetRoot: z.string().trim().min(1).max(2000) })
+    .object({
+      datasetRoot: z.string().trim().min(1).max(2000).optional(),
+      restSchedule: restScheduleSchema.optional(),
+      flockProfile: flockProfileSchema.optional(),
+    })
+    .refine(
+      (value) =>
+        value.datasetRoot !== undefined ||
+        value.restSchedule !== undefined ||
+        value.flockProfile !== undefined,
+      "Informe uma configuração para salvar.",
+    )
     .parse(req.body);
-  const directory = path.resolve(value.datasetRoot);
-  if (!existsSync(directory) || !statSync(directory).isDirectory())
+  const directory =
+    value.datasetRoot === undefined
+      ? undefined
+      : path.resolve(value.datasetRoot);
+  if (
+    directory !== undefined &&
+    (!existsSync(directory) || !statSync(directory).isDirectory())
+  )
     return res
       .status(400)
       .json({ error: "A pasta informada não existe neste computador." });
-  setSetting("datasetRoot", directory);
-  res.json({ ok: true, datasetRoot: directory });
+  if (directory !== undefined) setSetting("datasetRoot", directory);
+  if (value.restSchedule !== undefined)
+    setSetting("restSchedule", JSON.stringify(value.restSchedule));
+  if (value.flockProfile !== undefined)
+    setSetting("flockProfile", JSON.stringify(value.flockProfile));
+  res.json({
+    ok: true,
+    datasetRoot: datasetRoot(),
+    restSchedule: getRestSchedule(),
+    flockProfile: getFlockProfile(),
+  });
 });
 app.get("/api/jobs", (_req, res) =>
   res.json(

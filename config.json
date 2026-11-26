@@ -13,6 +13,20 @@
     "stationary_minutes": 15,
     "nominal_interval_seconds": 30
   },
+  "alerting": {
+    "flock_profile": {
+      "enabled": false,
+      "name": "",
+      "startDate": null,
+      "plannedEndDate": null,
+      "contextualReview": true
+    },
+    "rest_schedule": {
+      "enabled": false,
+      "timezone": "America/Sao_Paulo",
+      "periods": []
+    }
+  },
   "inference": {
     "detector": "models/detector.pt",
     "device": "cpu",

@@ -30,6 +30,7 @@ export interface Analysis {
   thumbnail: string;
 }
 export interface Frame {
+  excludedDetections?: number;
   flockContext?: FlockContext | null;
   resting?: number;
   alertsSuppressed?: boolean;
@@ -44,6 +45,7 @@ export interface Frame {
   annotatedUrl: string;
 }
 export interface Detail {
+  exclusions?: ExclusionProfile | null;
   id: string;
   name: string;
   createdAt: string;
@@ -135,6 +137,13 @@ export interface RestSchedule {
   enabled: boolean;
   timezone: string;
   periods: { start: string; end: string }[];
+}
+export interface ExclusionProfile {
+  source: string;
+  width: number;
+  height: number;
+  enabled: boolean;
+  areas: [number, number, number, number][];
 }
 export type Page =
   | "overview"

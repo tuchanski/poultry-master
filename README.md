@@ -19,11 +19,13 @@ Fotos de uma câmera fixa com horários
                  ↓
      Bounding boxes por captura
                  ↓
-     Filtro opcional por ROI
+   Região monitorada e áreas ignoradas
                  ↓
  Associação de caixas entre fotos
                  ↓
   Movimento e tempo aparente parado
+                 ↓
+ Horário de descanso e contexto do lote
                  ↓
  Candidatos para revisão humana
                  ↓
@@ -32,8 +34,9 @@ Fotos de uma câmera fixa com horários
 
 O detector processa cada foto separadamente. O associador atribui IDs
 temporários às caixas que parecem corresponder entre capturas; esses IDs não
-são uma identificação permanente dos animais. O programa limita a 30 segundos
-o tempo creditado entre observações, encerra trajetórias após capturas ausentes
+são uma identificação permanente dos animais. O programa limita o tempo
+creditado entre observações ao intervalo nominal configurado (30 segundos por
+padrão), encerra trajetórias após capturas ausentes
 e inicia uma nova sessão depois de uma pausa longa. Detalhes da configuração e
 da última execução estão em [fluxo atual do MVP sequencial](docs/fluxo-atual-mvp-sequencial.md).
 
@@ -74,6 +77,14 @@ credenciais. Para trocar a senha, acesse **Configurações → Minha conta**; pa
 encerrar o acesso, use **Sair** na barra lateral. As análises, fotos e arquivos
 exportados exigem uma sessão autenticada.
 
+Se esquecer o e-mail ou a senha, clique em **Esqueci meu acesso** na tela de
+login. No macOS, abra **Recuperar acesso.command** na pasta do projeto; em
+qualquer sistema, execute `npm run auth:recover` nessa pasta. O utilitário
+mostra o e-mail cadastrado e gera um código válido por 15 minutos e para um
+único uso. Informe o código na página de recuperação e escolha uma nova senha.
+As sessões anteriores são encerradas; análises, configurações e verificações
+são preservadas. Não é necessário apagar o banco nem criar outra conta.
+
 Em **Configurações → Horário de descanso**, informe os períodos reais de luzes
 apagadas ou repouso. Com a pausa ativada, as fotos continuam sendo analisadas,
 mas não geram novas ocorrências de imobilidade nesses períodos. A contagem
@@ -89,8 +100,17 @@ contextualiza a pouca movimentação coletiva a partir de 25 dias. Ela não alte
 o detector, não descarta ocorrências por idade e precisa ser calibrada com dados
 da granja. O histórico conserva os dados do lote usados em cada execução.
 
+Em **Configurações → Áreas para ignorar**, escolha uma análise de referência
+e marque sobre a foto pequenas regiões de texto ou equipamentos que não devem
+participar do rastreamento. A configuração vale para novas análises da mesma
+pasta de capturas, com a mesma resolução e enquadramento. Não há reconhecimento
+automático de textos: o filtro usa as posições marcadas e também pode ignorar
+aves cujo centro esteja dentro delas. Revise as marcações se a câmera mudar de
+posição; mudanças de resolução exigem revisão antes de continuar. Uploads e
+manifestos não recebem essas áreas automaticamente.
+
 As fotos são procuradas em `~/Documents/granja/<lote>/`. É possível alterar
-essa pasta em **Configurações**. Relatórios que ainda apontam para o Desktop
+essa pasta em **Configurações**. Relatórios com caminhos antigos
 são associados aos arquivos pelo nome do lote e da captura. Os originais e
 relatórios anteriores são preservados.
 
@@ -99,11 +119,21 @@ filtros, comparação entre original e anotações e reprodução da sequência.
 A central de ocorrências salva a verificação humana em SQLite. O histórico e
 os relatórios permitem revisar execuções e exportar CSV e JSON.
 
+O menu principal reúne **Início, Nova análise, Fotos, Histórico e Alertas**.
+Relatórios e Sobre ficam em **Mais opções**. A tela inicial destaca a contagem
+da última foto, os alertas pendentes e as fotos analisadas; o gráfico pode ser
+aberto em **Ver evolução das fotos**. Em Fotos, **Mais opções** reúne números
+das marcações, comparação e velocidade de reprodução. As configurações de
+lote, descanso, áreas ignoradas e conta ficam em seções recolhíveis.
+
 Na página **Nova análise**, selecione um lote local ou envie pelo menos duas
 capturas PNG/JPEG. Para arquivos sem o padrão `screenshot_<timestamp_ms>_<contador>`,
-informe o horário inicial e o intervalo real de captura. Os ajustes de
-monitoramento vêm automaticamente do `config.json`, compartilhado com o Python,
-e não são editados pela interface. Os indicadores de
+informe o horário inicial e o intervalo real de captura. Os ajustes
+do detector, da região monitorada e do tempo mínimo de imobilidade vêm
+automaticamente do `config.json`, compartilhado com o Python. Na interface, o
+administrador configura os dados do lote, o descanso e as áreas ignoradas.
+Essas configurações são salvas no SQLite e copiadas para cada nova execução;
+alterações posteriores não reescrevem o histórico. Os indicadores de
 processamento vêm das etapas executadas no Python.
 
 **Limite científico:** o pipeline sequencial não classifica aves como saudáveis,
@@ -168,8 +198,6 @@ arquivos fora do padrão são ignorados.
   --images-dir "/caminho/para/capturas" \
   --output outputs/granja-001 \
   --device cpu \
-  --roi 0,0.60,1,1 \
-  --stationary-minutes 7 \
   --candidates-only \
   --hide-labels
 ```
@@ -179,12 +207,17 @@ No Windows, substitua `.venv/bin/python` por
 `--device 0` para selecionar a GPU CUDA. Escolha uma pasta de saída nova para
 cada execução.
 
-O exemplo usa a ROI `0,0.60,1,1`: toda a largura da imagem e os 40% inferiores.
-Uma caixa é incluída quando seu centro está dentro da ROI. Use `--roi 0,0,1,1`
-para considerar a imagem inteira. `--stationary-minutes 7` substitui o limiar
-definido em `config.json`. A configuração compartilhada atual usa 15 minutos,
-ROI `0,0.40,1,1` e intervalo nominal de 30 segundos. `--candidates-only`
-e `--hide-labels` mudam apenas a visualização gerada.
+O exemplo usa os padrões do `config.json`: 15 minutos de imobilidade aparente,
+ROI `0,0.40,1,1` (toda a largura e os 60% inferiores) e intervalo nominal de 30
+segundos. Uma caixa é incluída quando seu centro está dentro da região
+monitorada e fora das áreas ignoradas. Use `--roi 0,0,1,1` para considerar a
+imagem inteira ou `--stationary-minutes` para substituir o limiar no terminal.
+`--candidates-only` e `--hide-labels` mudam apenas a visualização gerada.
+
+No terminal, descanso e lote vêm de `config.json → alerting`; áreas ignoradas
+podem ser definidas na lista `detection_exclusions` do mesmo arquivo. Ajustes
+salvos na web ficam no banco local e não modificam o `config.json`. Consulte os
+formatos e limites em [configuração da interface](docs/interface-web.md#persistência-e-configuração).
 
 ### Opção 2: manifesto CSV
 
@@ -218,8 +251,8 @@ Cada execução cria a pasta indicada por `--output` com:
 | Arquivo | Conteúdo |
 | --- | --- |
 | `frames/` | Fotos anotadas com caixas, IDs temporários e candidatos, conforme opções de visualização. |
-| `tracks.csv` | Uma linha por observação: timestamp, caixa, trajetória, movimento e estado. |
-| `report.json` | Configuração, contagens, trajetórias, eventos candidatos e metadados das imagens/modelo. |
+| `tracks.csv` | Uma linha por observação: timestamp, caixa, trajetória, movimento, estado e contexto do lote/descanso. |
+| `report.json` | Configuração aplicada, contagens, áreas ignoradas, trajetórias, eventos candidatos e metadados das imagens/modelo. |
 
 `stationary_candidate` quer dizer que uma trajetória acumulou pouca
 movimentação aparente pelo tempo configurado e precisa ser verificada. Não é
@@ -229,14 +262,14 @@ afetar o resultado.
 
 ### Execução de referência: granja3
 
-Execução em CPU sobre 161 fotos, ordenadas pelos horários do manifesto, com a
+Execução em CPU sobre 161 fotos, ordenadas pelos timestamps dos nomes, com a
 ROI `0,0.40,1,1` (toda a largura e os 60% inferiores) e limiar de imobilidade
 aparente de 15 minutos:
 
 ```bash
 .venv/bin/python analyze_sequence.py \
-  --images-dir "/Users/tuchanski/Desktop/granja3" \
-  --output "outputs/granja3-roi-04-review-15min-v2" \
+  --images-dir "/caminho/para/granja3" \
+  --output "outputs/granja3-demonstracao" \
   --device cpu \
   --roi 0,0.40,1,1 \
   --stationary-minutes 15 \
@@ -248,7 +281,13 @@ Resultado: 40.409 detecções antes e 13.980 depois do ROI; 1.176 trajetórias
 criadas, das quais uma teve candidato, totalizando um evento candidato. O
 resultado indica apenas imobilidade aparente nas capturas observadas. Cada
 candidato exige verificação humana e não confirma óbito. Os arquivos foram
-salvos em `outputs/granja3-roi-04-review-15min-v2`.
+salvos na execução de referência em `outputs/granja3-roi-04-review-15min-v2`.
+Para repetir, substitua o caminho das capturas e use uma pasta de saída nova.
+
+Na web, esse conjunto permite demonstrar a sequência, o tempo de imobilidade,
+o alerta, o recorte e a revisão pelo administrador. Se a idade das aves não
+estiver confirmada, mantenha o cadastro do lote desativado para essa análise;
+cenários com idades estimadas devem ser identificados como hipóteses.
 
 ## Desenvolvimento, avaliação e dados
 
@@ -263,6 +302,27 @@ No Windows, use `.venv/Scripts/python.exe` no lugar de `.venv/bin/python`.
 Os testes do associador usam detecções controladas e não validam o desempenho
 em uma granja real.
 
+Para verificar a interface e a API:
+
+```bash
+npm run typecheck
+npm run test:web
+npm run build
+```
+
+Os testes web usam um banco e servidor temporários e verificam autenticação,
+persistência, importação, configurações e acesso aos resultados. Para incluir
+inferência Python real e cancelamento de uma análise:
+
+```bash
+POULTRY_INFERENCE_SMOKE=1 npm run test:web
+```
+
+Opcionalmente, defina `POULTRY_SMOKE_SOURCE=/caminho/para/capturas` para usar
+duas capturas reais. No PowerShell, defina as variáveis com `$env:NOME="valor"`
+antes de executar `npm run test:web`. Esses testes verificam a integração;
+não substituem avaliação da qualidade das detecções.
+
 O projeto também contém preparação e avaliação do detector PIO. O detector
 atingiu mAP@50 de 93,41% no teste PIO, mas apresentou supercontagem média de
 39,81 aves por imagem nessa avaliação. Esse resultado não mede o rastreamento
@@ -271,16 +331,21 @@ sequencial. Dados de preparação e treinamento estão documentados em
 e [avaliação](docs/avaliacao.md). O escopo e as próximas verificações estão em
 [MVP sequencial](docs/plano-mvp-sequencial.md).
 
-
 ## Estrutura do repositório
 
 - `analyze_sequence.py`: entrada da análise sequencial.
 - `config.json`: preparação do PIO e ajustes compartilhados de inferência e sequência.
 - `src/models.py`: validação e carregamento do detector e seus metadados.
 - `src/pipeline.py` e `src/sequence.py`: detecção e associação temporal.
+- `src/alert_policy.py`, `src/flock_policy.py` e `src/exclusions.py`: descanso, contexto do lote e áreas ignoradas.
 - `src/preparation/`: preparação e integridade dos dados PIO.
 - `scripts/`: verificação do ambiente, preparação, treino e avaliação do detector.
 - `tests/`: testes de detecção, sequência e preparação de dados.
+- `web/backend/`: API, autenticação, persistência e integração com o Python.
+- `web/frontend/`: interface do administrador, visualizador e páginas de revisão.
 - `docs/`: instruções e limitações do fluxo atual.
 
 Dados, pesos, ambientes e resultados locais permanecem fora do versionamento.
+O banco em `web/.local/` guarda a conta, as sessões, as configurações e as
+verificações humanas; preserve essa pasta para manter o acesso e o histórico.
+Fotos e relatórios também precisam continuar disponíveis para consulta.

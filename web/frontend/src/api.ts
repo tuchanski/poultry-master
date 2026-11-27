@@ -13,7 +13,7 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   if (!response.ok) {
     if (
       response.status === 401 &&
-      !["/auth/login", "/auth/setup"].includes(url)
+      !["/auth/login", "/auth/setup", "/auth/recover"].includes(url)
     )
       window.dispatchEvent(new Event("poultry:unauthorized"));
     const result = await response.json().catch(() => ({

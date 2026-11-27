@@ -7,7 +7,6 @@ import {
   Play,
   Check,
   LoaderCircle,
-  TriangleAlert,
   Cpu,
   ScanLine,
   Route,
@@ -171,8 +170,8 @@ export default function NewAnalysis({
       <div className="new-grid">
         <div className="new-main">
           <Panel
-            title="Selecione a sequência"
-            subtitle="Mesmo enquadramento, mesma resolução, horários conhecidos"
+            title="1. Escolha as fotos"
+            subtitle="Use fotos da mesma câmera, com o mesmo enquadramento."
           >
             <div className="source-tabs">
               <button
@@ -248,7 +247,7 @@ export default function NewAnalysis({
                   }}
                 >
                   <UploadCloud size={38} strokeWidth={1.5} />
-                  <h3>Solte suas capturas aqui.</h3>
+                  <h3>Arraste as fotos aqui</h3>
                   <p>Ou clique para selecionar as imagens da sequência.</p>
                   <span>
                     PNG ou JPEG · até 15 MB por foto · 512 MB por lote
@@ -455,10 +454,7 @@ export default function NewAnalysis({
           )}
         </div>
         <aside className="new-aside">
-          <Panel
-            title="Iniciar monitoramento"
-            subtitle="Configuração automática"
-          >
+          <Panel title="2. Inicie a análise">
             <div className="analysis-form">
               <label className="field">
                 Nome da análise
@@ -469,13 +465,6 @@ export default function NewAnalysis({
                   required
                 />
               </label>
-              <div className="inline-notice">
-                <Check size={17} />
-                <span>
-                  Os ajustes de monitoramento já estão definidos. Basta escolher
-                  as fotos e iniciar.
-                </span>
-              </div>
               {presets.loading ? (
                 <Loading text="Preparando os ajustes automáticos…" />
               ) : presets.error ? (
@@ -526,23 +515,11 @@ export default function NewAnalysis({
                     ? "Análise em andamento"
                     : "Iniciar análise"}
               </button>
-              <p className="small muted">
-                <Check size={14} /> As fotos serão analisadas neste computador.
-              </p>
             </div>
           </Panel>
-          <div className="scope-card">
-            <TriangleAlert size={22} />
-            <h3>O que será analisado?</h3>
-            <p>
-              O sistema compara as fotos, conta as aves visíveis e destaca
-              sinais de pouca movimentação.
-            </p>
-            <p>
-              Um sinal de imobilidade precisa ser verificado no galpão. Você
-              poderá ampliar a foto e conferir cada ocorrência.
-            </p>
-          </div>
+          <p className="page-note">
+            Os alertas de pouca movimentação precisam de verificação no galpão.
+          </p>
         </aside>
       </div>
       {jobs.length > 0 && (

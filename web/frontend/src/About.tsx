@@ -49,13 +49,13 @@ const steps: { title: string; description: string; icon: LucideIcon }[] = [
   {
     title: "Salvar os resultados",
     description:
-      "Ao concluir a análise, o sistema salva as fotos com marcações, os registros das observações e um resumo da execução. Esses resultados ficam disponíveis no histórico, no visualizador e nos relatórios.",
+      "Ao concluir a análise, o sistema salva as fotos com marcações, os registros das observações e um resumo da execução. Esses resultados ficam disponíveis no histórico, na página Fotos e nos relatórios.",
     icon: FolderCheck,
   },
   {
     title: "Verificar e registrar a ocorrência",
     description:
-      "O administrador consulta a foto de origem, o recorte da ave e as imagens anteriores e posteriores. A equipe verifica a situação no galpão e registra o resultado na Central de ocorrências. A confirmação de mortalidade é sempre um registro humano.",
+      "O administrador consulta a foto de origem, o recorte da ave e as imagens anteriores e posteriores. A equipe verifica a situação no galpão e registra o resultado na página Alertas. A confirmação de mortalidade é sempre um registro humano.",
     icon: ClipboardCheck,
   },
 ];

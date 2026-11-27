@@ -142,6 +142,7 @@ function Login({
     [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [recovering, setRecovering] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -164,6 +165,13 @@ function Login({
       setBusy(false);
     }
   }
+  if (recovering && !setup)
+    return (
+      <RecoverAccess
+        onBack={() => setRecovering(false)}
+        onSuccess={onSuccess}
+      />
+    );
   return (
     <main className="auth-shell">
       <section className="auth-card" aria-labelledby="login-title">
@@ -248,6 +256,144 @@ function Login({
                 <LogIn size={18} />
               )}{" "}
               {busy ? "Aguarde…" : setup ? "Criar conta e entrar" : "Entrar"}
+            </button>
+          </fieldset>
+        </form>
+        {!setup && (
+          <button
+            type="button"
+            className="text-button auth-recovery-link"
+            disabled={busy}
+            onClick={() => setRecovering(true)}
+          >
+            Esqueci meu acesso
+          </button>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function RecoverAccess({
+  onBack,
+  onSuccess,
+}: {
+  onBack: () => void;
+  onSuccess: (user: User) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState(""),
+    [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (password !== confirmation) {
+      setError("As senhas não coincidem.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await api<{ user: User }>("/auth/recover", {
+        method: "POST",
+        body: JSON.stringify({ code: code.trim(), newPassword: password }),
+      });
+      setCode("");
+      setPassword("");
+      setConfirmation("");
+      onSuccess(result.user);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="auth-shell">
+      <section className="auth-card" aria-labelledby="recovery-title">
+        <div className="auth-brand">
+          <div className="brand-icon">
+            <Bird size={29} />
+          </div>
+          <strong>POULTRY MASTER</strong>
+        </div>
+        <h1 id="recovery-title">Recuperar acesso</h1>
+        <p className="auth-description">
+          Escolha uma nova senha usando um código gerado neste computador. Suas
+          análises e verificações serão preservadas.
+        </p>
+        <div className="auth-recovery-help">
+          <p>
+            Na pasta do projeto, abra <strong>Recuperar acesso.command</strong>{" "}
+            para ver seu e-mail cadastrado e gerar o código.
+          </p>
+          <details>
+            <summary>Recuperar pelo terminal</summary>
+            <p>Na pasta do projeto, execute:</p>
+            <code>npm run auth:recover</code>
+            <p>
+              Se o banco estiver em outra pasta, use o mesmo POULTRY_WEB_DATA do
+              servidor.
+            </p>
+          </details>
+          <p>
+            O código vale por 15 minutos e para um único uso. Não é necessário
+            lembrar o e-mail ou a senha anterior.
+          </p>
+        </div>
+        <form onSubmit={submit}>
+          <fieldset disabled={busy}>
+            <label className="field" htmlFor="recovery-code">
+              Código de recuperação
+              <input
+                id="recovery-code"
+                autoComplete="one-time-code"
+                autoFocus
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                minLength={32}
+                maxLength={64}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </label>
+            <PasswordField
+              id="recovery-password"
+              label="Nova senha"
+              value={password}
+              onChange={setPassword}
+              autoComplete="new-password"
+              newPassword
+            />
+            <PasswordField
+              id="recovery-confirmation"
+              label="Confirmar nova senha"
+              value={confirmation}
+              onChange={setConfirmation}
+              autoComplete="new-password"
+              newPassword
+            />
+            <p className="password-hint">
+              Use pelo menos 12 caracteres. Os acessos anteriores serão
+              encerrados ao redefinir a senha.
+            </p>
+            {error && <ErrorBox message={error} />}
+            <button className="button primary full-width" type="submit">
+              {busy ? (
+                <LoaderCircle size={18} className="spin" />
+              ) : (
+                <LogIn size={18} />
+              )}
+              {busy ? "Redefinindo…" : "Redefinir senha e entrar"}
+            </button>
+            <button
+              className="text-button auth-recovery-link"
+              type="button"
+              onClick={onBack}
+            >
+              Voltar para o login
             </button>
           </fieldset>
         </form>

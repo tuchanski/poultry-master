@@ -11,7 +11,6 @@ import {
   Save,
   FolderOpen,
   Database,
-  CircleCheck,
   X,
   Check,
   Clock3,
@@ -41,6 +40,7 @@ import { useModal } from "./useModal";
 import { AccountSettings } from "./Auth";
 import RestSchedule from "./RestSchedule";
 import FlockSettings from "./FlockSettings";
+import ExclusionSettings from "./ExclusionSettings";
 import { ReviewContextInfo, priorityOrder } from "./FlockContext";
 
 type Notify = (message: string, error?: boolean) => void;
@@ -93,7 +93,7 @@ export function History({
     <>
       <PageHeading
         title="Histórico de análises"
-        description="Revisite análises, compare capturas e acompanhe os sinais ao longo do tempo."
+        description="Abra uma análise para conferir as fotos e os alertas."
         action={
           <button
             className="button secondary"
@@ -161,7 +161,6 @@ export function History({
                   alt={`Captura de ${a.source}`}
                   loading="lazy"
                 />
-                <Badge tone="lime">DADOS REAIS</Badge>
                 <span className="history-open">
                   <Maximize2 size={19} />
                 </span>
@@ -174,14 +173,12 @@ export function History({
                 <p className="muted small">{date(a.createdAt, true)}</p>
                 <div className="history-metrics">
                   <div>
-                    <strong>
-                      {number(a.summary.detections_after_roi_total)}
-                    </strong>
-                    <span>detecções acumuladas</span>
+                    <strong>{number(a.frames)}</strong>
+                    <span>fotos analisadas</span>
                   </div>
                   <div>
-                    <strong>{a.summary.candidate_events}</strong>
-                    <span>sinais de imobilidade</span>
+                    <strong>{a.pending}</strong>
+                    <span>alertas pendentes</span>
                   </div>
                 </div>
                 <div className="history-foot">
@@ -201,8 +198,8 @@ export function History({
         </Panel>
       )}
       <p className="page-note">
-        As classes de saúde não são inferidas nesta etapa. Contagens acumuladas
-        incluem a mesma ave em diferentes fotos e reanálises.
+        Os alertas indicam pouca movimentação e precisam de verificação no
+        galpão.
       </p>
     </>
   );
@@ -293,15 +290,14 @@ export function Occurrences({
   return (
     <>
       <PageHeading
-        title="Ocorrências"
-        description="Revise os sinais de imobilidade e registre o que foi verificado no galpão."
+        title="Alertas"
+        description="Confira as fotos e registre a verificação feita no galpão."
       />
       <div className="review-banner">
         <TriangleAlert size={23} />
         <p>
-          <strong>Previsão do modelo ≠ confirmação de mortalidade.</strong> A
-          origem de cada ocorrência é a imobilidade aparente. O status abaixo
-          representa a verificação humana.
+          Pouca movimentação nas fotos pede uma inspeção no galpão. Registre uma
+          confirmação somente após a verificação pela equipe.
         </p>
       </div>
       <div className="filter-bar">
@@ -332,7 +328,7 @@ export function Occurrences({
           <option value="false_positive">Falsos positivos</option>
           <option value="all">Todos os status</option>
         </select>
-        <span className="filter-count">{filtered.length} ocorrências</span>
+        <span className="filter-count">{filtered.length} alertas</span>
       </div>
       {data.loading ? (
         <Loading />
@@ -345,7 +341,7 @@ export function Occurrences({
               <div className="occurrence-photo">
                 <img
                   src={event.cropUrl}
-                  alt={`Recorte da registro ${event.track_id}`}
+                  alt={`Recorte do alerta ${event.track_id}`}
                   loading="lazy"
                 />
                 <Badge
@@ -368,8 +364,7 @@ export function Occurrences({
                 </button>
               </div>
               <div className="occurrence-body">
-                <div className="eyebrow">SINAL DE IMOBILIDADE</div>
-                <h2>Registro #{event.track_id}</h2>
+                <h2>Alerta #{event.track_id}</h2>
                 <p className="small muted">
                   {analysisLabel(event.analysis_name)}
                 </p>
@@ -411,7 +406,7 @@ export function Occurrences({
                     className="button secondary"
                     onClick={() => openEvent(event)}
                   >
-                    Ver imagem de origem <ScanLine size={16} />
+                    Abrir foto <ScanLine size={16} />
                   </button>
                   <button
                     className="button primary"
@@ -430,8 +425,8 @@ export function Occurrences({
         </div>
       ) : (
         <Panel>
-          <Empty title="Nenhuma ocorrência encontrada">
-            Nenhuma ocorrência corresponde aos filtros selecionados.
+          <Empty title="Nenhum alerta encontrado">
+            Nenhum alerta corresponde aos filtros selecionados.
           </Empty>
         </Panel>
       )}
@@ -755,7 +750,7 @@ export function SettingsPage({
       });
       settings.refresh();
       onSaved();
-      notify("Pasta das capturas atualizada.");
+      notify("Pasta das fotos atualizada.");
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -766,7 +761,7 @@ export function SettingsPage({
     <>
       <PageHeading
         title="Configurações"
-        description="Defina onde estão as fotos e confira a disponibilidade do monitoramento."
+        description="Organize as fotos e ajuste o contexto da granja."
       />
       {settings.loading ? (
         <Loading />
@@ -774,21 +769,10 @@ export function SettingsPage({
         <ErrorBox message={settings.error} retry={settings.refresh} />
       ) : (
         settings.data && (
-          <div className="settings-grid">
-            <AccountSettings user={user} notify={notify} />
-            <FlockSettings
-              value={settings.data.flockProfile}
-              onSaved={settings.refresh}
-              notify={notify}
-            />
-            <RestSchedule
-              value={settings.data.restSchedule}
-              onSaved={settings.refresh}
-              notify={notify}
-            />
+          <div className="settings-sections">
             <Panel
-              title="Onde estão as capturas?"
-              subtitle="Pasta onde as fotos da granja estão organizadas."
+              title="Pasta das fotos"
+              subtitle="Local onde os grupos de fotos estão organizados."
             >
               <div className="settings-content">
                 <label className="field">
@@ -800,116 +784,67 @@ export function SettingsPage({
                     onChange={(e) => setDirectory(e.target.value)}
                   />
                 </label>
-                <p className="small muted">
-                  Informe a pasta que contém os grupos de fotos da granja. Você
-                  também pode enviar fotos diretamente pela página Nova análise.
-                </p>
                 <button
                   className="button primary"
-                  disabled={saving}
+                  disabled={
+                    saving || !(directory ?? settings.data.datasetRoot).trim()
+                  }
                   onClick={save}
                 >
                   <Save size={17} />
-                  {saving ? "Salvando…" : "Salvar configuração"}
+                  {saving ? "Salvando…" : "Salvar pasta"}
                 </button>
               </div>
             </Panel>
-            <Panel
-              title="Sistema de monitoramento"
-              subtitle="Os ajustes de análise são aplicados automaticamente."
+            <details className="simple-disclosure settings-group">
+              <summary>Lote e horário de descanso</summary>
+              <div className="disclosure-content settings-grid">
+                <FlockSettings
+                  value={settings.data.flockProfile}
+                  onSaved={settings.refresh}
+                  notify={notify}
+                />
+                <RestSchedule
+                  value={settings.data.restSchedule}
+                  onSaved={settings.refresh}
+                  notify={notify}
+                />
+              </div>
+            </details>
+            <details className="simple-disclosure settings-group">
+              <summary>Áreas para ignorar nas fotos</summary>
+              <div className="disclosure-content">
+                <ExclusionSettings notify={notify} />
+              </div>
+            </details>
+            <details className="simple-disclosure settings-group">
+              <summary>Minha conta e senha</summary>
+              <div className="disclosure-content">
+                <AccountSettings user={user} notify={notify} />
+              </div>
+            </details>
+            <details
+              className="simple-disclosure settings-group"
+              open={
+                !settings.data.pythonAvailable ||
+                !settings.data.detectorAvailable
+              }
             >
-              <div className="settings-content">
-                <div className="system-status">
-                  <CircleCheck size={23} />
-                  <div>
-                    <strong>
-                      {settings.data.pythonAvailable &&
-                      settings.data.detectorAvailable
-                        ? "Arquivos da análise disponíveis"
-                        : "O sistema precisa de configuração"}
-                    </strong>
-                  </div>
-                  <Badge
-                    tone={
-                      settings.data.pythonAvailable &&
-                      settings.data.detectorAvailable
-                        ? "lime"
-                        : "yellow"
-                    }
-                  >
-                    {settings.data.pythonAvailable &&
-                    settings.data.detectorAvailable
-                      ? "DISPONÍVEL"
-                      : "VERIFICAR"}
-                  </Badge>
-                </div>
-                <p>
-                  A área monitorada e os critérios para sinalizar pouca
-                  movimentação já estão definidos. Você não precisa ajustar
-                  esses valores para iniciar uma análise.
-                </p>
+              <summary>
+                Disponibilidade do sistema
                 {(!settings.data.pythonAvailable ||
-                  !settings.data.detectorAvailable) && (
-                  <p>
-                    Peça ao responsável pela instalação para conferir os
-                    arquivos necessários.
-                  </p>
-                )}
-              </div>
-            </Panel>
-            <Panel
-              title="Como interpretar os resultados"
-              subtitle="O que cada sinal significa no dia a dia"
-            >
-              <div className="settings-content">
-                <ul className="interpret-list">
-                  <li>
-                    <ScanLine size={18} />
-                    <span>
-                      As marcações mostram onde uma ave foi identificada na
-                      foto.
-                    </span>
-                  </li>
-                  <li>
-                    <Clock3 size={18} />
-                    <span>
-                      O sistema compara as fotos para encontrar sinais de pouca
-                      movimentação.
-                    </span>
-                  </li>
-                  <li>
-                    <TriangleAlert size={18} />
-                    <span>
-                      Um sinal pede verificação; não confirma doença ou óbito.
-                    </span>
-                  </li>
-                  <li>
-                    <Check size={18} />
-                    <span>
-                      A saúde das aves deve ser avaliada pela equipe da granja.
-                    </span>
-                  </li>
-                </ul>
-              </div>
-            </Panel>
-            <Panel
-              title="Como usar no dia a dia"
-              subtitle="Escolha as fotos, acompanhe os sinais e registre a verificação."
-            >
-              <div className="settings-content">
+                  !settings.data.detectorAvailable) &&
+                  " · Precisa de atenção"}
+              </summary>
+              <div className="disclosure-content">
                 <p>
-                  Inicie uma análise com as fotos do galpão. Depois, abra o
-                  visualizador para conferir as marcações e ampliar cada foto.
+                  {settings.data.pythonAvailable &&
+                  settings.data.detectorAvailable
+                    ? "Os arquivos necessários para a análise estão disponíveis. Os critérios de detecção são aplicados automaticamente."
+                    : "Peça ao responsável pela instalação para conferir o Python e os arquivos do detector."}
                 </p>
-                <p>
-                  Na Central de ocorrências, confira os sinais de imobilidade e
-                  registre o que foi observado pela equipe no galpão.
-                </p>
-                <Badge tone="lime">
-                  <CircleCheck size={14} /> SEM DADOS SIMULADOS
-                </Badge>
               </div>
-            </Panel>
+            </details>
           </div>
         )
       )}

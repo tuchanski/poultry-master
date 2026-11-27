@@ -8,6 +8,7 @@ import {
 } from "node:crypto";
 import { z } from "zod";
 import { db } from "./store.js";
+import { recoveryHash } from "./recovery.js";
 
 export interface User {
   id: string;
@@ -110,8 +111,8 @@ async function verify(password: string, encoded: string) {
   const key = await derive(password, match[1]);
   return timingSafeEqual(key, Buffer.from(match[2], "hex"));
 }
-function rateLimit(req: Request, res: Response) {
-  const key = tokenHash(`credentials:${req.ip || "local"}`),
+function rateLimit(req: Request, res: Response, scope = "credentials") {
+  const key = tokenHash(`${scope}:${req.ip || "local"}`),
     now = Date.now();
   db.prepare("DELETE FROM login_attempts WHERE expires_at<=?").run(now);
   const previous = db
@@ -233,6 +234,64 @@ export function registerAuth(app: Express) {
     res.clearCookie(COOKIE, cookieOptions(req));
     res.json({ ok: true });
   });
+  app.post("/api/auth/recover", async (req, res) => {
+    const key = rateLimit(req, res, "recovery");
+    if (!key) return;
+    const value = z
+      .object({
+        code: z
+          .string()
+          .trim()
+          .regex(
+            /^[A-Za-z0-9_-]{32}$/,
+            "Informe o código de recuperação completo.",
+          ),
+        newPassword,
+      })
+      .strict()
+      .parse(req.body);
+    const hash = recoveryHash(value.code);
+    const user = db
+      .prepare(
+        "SELECT u.id,u.name,u.email FROM recovery_codes r JOIN users u ON u.id=r.user_id WHERE r.token_hash=? AND r.expires_at>?",
+      )
+      .get(hash, Date.now()) as User | undefined;
+    const invalid = () =>
+      res
+        .status(400)
+        .json({
+          error:
+            "Código inválido, expirado ou já utilizado. Gere outro neste computador.",
+        });
+    if (!user) return invalid();
+    const password = await passwordHash(value.newPassword);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      // Conferir e consumir dentro da transação impede reuso e redefinições concorrentes.
+      const consumed = db
+        .prepare(
+          "DELETE FROM recovery_codes WHERE user_id=? AND token_hash=? AND expires_at>?",
+        )
+        .run(user.id, hash, Date.now());
+      if (!consumed.changes) {
+        db.exec("ROLLBACK");
+        return invalid();
+      }
+      db.prepare("UPDATE users SET password_hash=? WHERE id=?").run(
+        password,
+        user.id,
+      );
+      db.prepare("DELETE FROM sessions WHERE user_id=?").run(user.id);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    clearAttempts(key);
+    clearAttempts(tokenHash(`credentials:${req.ip || "local"}`));
+    issueSession(req, res, user);
+    res.json({ user });
+  });
   app.post("/api/auth/password", requireUser, async (req, res) => {
     const value = z
       .object({ currentPassword: z.string().min(1).max(128), newPassword })
@@ -269,6 +328,7 @@ export function registerAuth(app: Express) {
         });
       }
       db.prepare("DELETE FROM sessions WHERE user_id=?").run(row.id);
+      db.prepare("DELETE FROM recovery_codes WHERE user_id=?").run(row.id);
       db.exec("COMMIT");
     } catch (error) {
       db.exec("ROLLBACK");

@@ -49,6 +49,25 @@ no painel vem dessa conta. Use **Sair** na barra lateral para encerrar a sessão
 Em **Configurações → Minha conta**, é possível trocar a senha informando a atual.
 A troca invalida as demais sessões. Não há recuperação automática por e-mail.
 
+Se esquecer o e-mail ou a senha, use **Esqueci meu acesso** na tela de login.
+Para comprovar acesso ao computador que guarda o banco, gere um código na
+pasta do projeto com `npm run auth:recover`. No macOS, também é possível abrir
+**Recuperar acesso.command** com dois cliques. O utilitário informa o e-mail
+cadastrado; a página pede apenas o código e a nova senha, com confirmação.
+
+O código expira em 15 minutos, é armazenado somente como hash e só pode ser
+usado uma vez. Gerar outro invalida o anterior; a troca normal de senha também
+cancela códigos pendentes. Tentativas incorretas de recuperação têm limite
+próprio, independente do bloqueio do login. A geração local libera novas
+tentativas sem alterar a senha ou encerrar sessões até que o código seja usado.
+Ao redefinir, os acessos antigos são revogados e uma nova sessão é iniciada.
+Conta, análises, arquivos, configurações e revisões são preservados.
+
+O utilitário usa `web/.local/poultry.sqlite` por padrão. Se o servidor usa
+`POULTRY_WEB_DATA`, execute a recuperação com o mesmo valor; ele não inicia o
+servidor nem modifica trabalhos em processamento. Não há endpoint público que
+gere o código e não é necessário excluir o banco de dados.
+
 Senhas são armazenadas com salt aleatório e derivação scrypt. As sessões usam
 tokens aleatórios em cookies HttpOnly e SameSite=Strict; o banco armazena apenas
 o hash do token. A sessão dura oito horas e continua válida após reiniciar o
@@ -65,17 +84,18 @@ registros anteriores; não é necessário recriar análises ou verificações.
 
 | Página | Comportamento |
 | --- | --- |
-| Visão geral | Métricas da execução selecionada, último quadro, evolução das detecções e candidatos. |
+| Início | Três indicadores da análise selecionada, fotos e alertas pendentes. O gráfico fica em “Ver evolução das fotos”. |
 | Nova análise | Lotes locais ou upload, ajustes automáticos, andamento da análise e cancelamento. |
-| Visualizador | Imagem original com caixas SVG, seleção e recorte, filtros, identificadores, comparação, zoom e reprodução temporal. |
+| Fotos | Imagem original com marcações, recorte, filtros, zoom e reprodução. Em “Mais opções” ficam identificadores, comparação e velocidade. |
 | Histórico | Todas as execuções importadas, busca e filtros por data da análise e presença de candidatos. |
-| Ocorrências | Eventos de imobilidade; revisão humana com status e observações persistidos. |
+| Alertas | Eventos de imobilidade; revisão humana com status e observações persistidos. |
 | Relatórios | Totais por período, eventos revisados, exportação consolidada CSV e download de CSV/JSON originais. |
 | Sobre | Explicação do fluxo de análise, significado dos resultados, verificação humana, histórico local e detalhes técnicos opcionais. |
-| Configurações | Local das fotos e disponibilidade do sistema, sem controles técnicos. |
+| Configurações | Pasta das fotos e seções recolhíveis para lote/descanso, áreas ignoradas, conta e disponibilidade do sistema. |
 
-O seletor no topo define a execução usada na visão geral e no visualizador.
-Na central de ocorrências, pode-se alternar entre essa execução e todo o
+Relatórios e Sobre ficam em **Mais opções**, no menu lateral. O seletor da
+análise aparece em Início, Fotos e Alertas. Ele define os resultados usados
+nessas páginas; em Alertas, pode-se alternar entre essa execução e todo o
 histórico. Reanálises do mesmo lote são registros independentes.
 
 Os gráficos usam dados das capturas e execuções reais. A evolução por captura
@@ -230,6 +250,46 @@ Para calibrar os próximos ajustes, registre exemplos revisados de repouso,
 movimentação e problemas por idade e horário. Visitas a comedouros/bebedouros,
 reação à aproximação humana, penas arrepiadas, febre e dor não são inferidas
 pelo pipeline atual; exigem dados ou funcionalidades adicionais e verificação.
+
+### Áreas para ignorar por câmera
+
+Em **Configurações → Áreas para ignorar**, escolha uma análise de uma pasta
+de capturas e arraste sobre a foto original para delimitar textos sobrepostos
+ou partes de equipamentos. É possível remover cada marcação ou informar as
+medidas pelo teclado. Ative e salve para aplicar às próximas análises.
+
+Cada configuração vale somente para a pasta de origem daquela câmera, com
+as mesmas dimensões e enquadramento. A interface resolve a localização atual
+da foto quando as capturas foram movidas. Se a resolução mudar, o Python
+interrompe a análise e pede revisão das áreas. Uma mudança de posição com a
+mesma resolução exige revisão manual. Uploads e manifestos não recebem
+configurações de outras câmeras automaticamente.
+
+O filtro descarta detecções cujo **centro** está dentro de uma área antes de
+rastrear e contar imobilidade. Mantenha as marcações pequenas: aves nesses
+locais também podem ser ignoradas. Essa medida reduz falsos positivos
+conhecidos, mas não retreina o detector nem comprova sua qualidade.
+
+As configurações ficam na chave `detectionExclusions` do SQLite e são
+copiadas para cada trabalho antes de iniciar. O relatório registra a
+configuração aplicada em `detection_exclusions`, a quantidade removida por
+foto em `excluded_detection_count` e o total em
+`summary.excluded_detections_total`. A contagem bruta do modelo é preservada;
+as contagens monitoradas consideram a região de interesse e as exclusões.
+Resultados e revisões antigos não são reescritos.
+
+No terminal, a mesma lógica aceita a lista `detection_exclusions` no
+`config.json`, com objetos neste formato (coordenadas entre 0 e 1):
+
+```json
+{
+  "source": "/caminho/absoluto/camera",
+  "width": 2224,
+  "height": 1724,
+  "enabled": true,
+  "areas": [[0.1, 0.9, 0.12, 0.95]]
+}
+```
 
 ### Arquivos locais
 

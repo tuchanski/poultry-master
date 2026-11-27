@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ROOT, DATA, db, importReport } from "./store.js";
 import { getRestSchedule } from "./alerting.js";
 import { getFlockProfile } from "./flock.js";
+import { getExclusionProfiles } from "./exclusions.js";
 
 export const parameters = z.object({
   name: z.string().trim().min(1).max(100).default("Nova sequência"),
@@ -105,6 +106,7 @@ export function createJob(
       output,
       restSchedule: getRestSchedule(),
       flockProfile: getFlockProfile(),
+      detectionExclusions: getExclusionProfiles(),
     }),
   );
   db.prepare(

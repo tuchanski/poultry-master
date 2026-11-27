@@ -20,6 +20,7 @@ from src.models import ROOT, load_model
 from src.preparation.common import file_hash
 from src.sequence import analyze_detections
 from src.pipeline import detect_birds
+from src.exclusions import select_profile, filter_exclusions
 from src.configuration import sequence_defaults
 from src.alert_policy import RestPolicy
 from src.flock_policy import FlockPolicy, RULES as FLOCK_RULES
@@ -245,6 +246,11 @@ def run(args):
     settings = sequence_settings(args)
     config = args.config.resolve()
     config_data = json.loads(config.read_text(encoding="utf-8"))
+    supplied_exclusions = getattr(args, "detection_exclusions", None)
+    exclusion_profile = select_profile(
+        supplied_exclusions if supplied_exclusions is not None else config_data.get("detection_exclusions", []),
+        input_dir if args.images_dir else None,
+    )
     supplied_schedule = getattr(args, "rest_schedule", None)
     rest_policy = RestPolicy(supplied_schedule if supplied_schedule is not None else config_data.get("alerting", {}).get("rest_schedule"))
     settings["rest_schedule"] = rest_policy.schedule
@@ -277,6 +283,8 @@ def run(args):
         detections, limit_reached = detect_birds(image, detector, inference)
         raw_detection_count = len(detections)
         detections = filter_roi(detections, image.size, args.roi)
+        before_exclusions = len(detections)
+        detections = filter_exclusions(detections, image.size, exclusion_profile)
         frames.append(
             {"timestamp": row["timestamp"], "image": source, "detections": detections}
         )
@@ -289,6 +297,7 @@ def run(args):
                 "flock_context": flock_policy.context(row["timestamp"]),
                 "detection_count": len(detections),
                 "raw_detection_count": raw_detection_count,
+                "excluded_detection_count": before_exclusions - len(detections),
                 "detection_limit_reached": limit_reached,
             }
         )
@@ -316,6 +325,7 @@ def run(args):
         summary = {
             "frames_processed": len(rows),
             "raw_detections_total": sum(frame["raw_detection_count"] for frame in frame_metadata),
+            "excluded_detections_total": sum(frame["excluded_detection_count"] for frame in frame_metadata),
             "detections_after_roi_total": sum(frame["detection_count"] for frame in frame_metadata),
             "observations": len(observations),
             "tracks_created": len(track_summaries),
@@ -344,6 +354,7 @@ def run(args):
             "sequence_parameters": {key: value for key, value in settings.items() if key not in {"rest_schedule", "flock_profile"}},
             "alert_policy": {"rest_schedule": rest_policy.schedule, "flock_profile": flock_policy.profile, "flock_rules": FLOCK_RULES, "timezone": rest_policy.schedule["timezone"]},
             "region_of_interest": args.roi,
+            "detection_exclusions": exclusion_profile,
             "visualization_parameters": {
                 "candidates_only": args.candidates_only,
                 "hide_labels": args.hide_labels,

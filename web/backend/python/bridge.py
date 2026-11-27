@@ -47,6 +47,7 @@ def run(config):
         candidates_only=True, hide_labels=True, **defaults,
         rest_schedule=config.get("restSchedule"),
         flock_profile=config.get("flockProfile"),
+        detection_exclusions=config.get("detectionExclusions"),
     )
     detect = pipeline.detect_birds
     analyze = pipeline.analyze_detections

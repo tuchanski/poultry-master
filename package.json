@@ -13,6 +13,7 @@
     "dev": "concurrently -k -n API,WEB -c green,cyan \"npm run dev -w web/backend\" \"npm run dev -w web/frontend\"",
     "build": "npm run build -w web/frontend && npm run build -w web/backend",
     "start": "npm run start -w web/backend",
+    "auth:recover": "node --import tsx web/backend/src/recover-access.ts",
     "test:web": "npm run test -w web/backend",
     "typecheck": "npm run typecheck -w web/frontend && npm run build -w web/backend"
   },

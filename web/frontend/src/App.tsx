@@ -14,13 +14,12 @@ import {
   X,
   CircleHelp,
   Info,
-  Check,
   LoaderCircle,
 } from "lucide-react";
 import { api, useApi, date, analysisLabel } from "./api";
 import type { Analysis, Detail, Occurrence, Page, Job, User } from "./types";
 import { AuthGate } from "./Auth";
-import { Badge, Empty, ErrorBox, Loading, Toast, Panel } from "./components";
+import { Empty, ErrorBox, Loading, Toast, Panel } from "./components";
 import Dashboard from "./Dashboard";
 import Viewer from "./Viewer";
 import NewAnalysis from "./NewAnalysis";
@@ -35,11 +34,11 @@ import {
 } from "./ReviewPages";
 
 const nav: { id: Page; label: string; icon: typeof Bird }[] = [
-  { id: "overview", label: "Visão geral", icon: LayoutDashboard },
+  { id: "overview", label: "Início", icon: LayoutDashboard },
   { id: "new", label: "Nova análise", icon: Plus },
-  { id: "viewer", label: "Visualizador", icon: ScanLine },
+  { id: "viewer", label: "Fotos", icon: ScanLine },
   { id: "history", label: "Histórico", icon: HistoryIcon },
-  { id: "occurrences", label: "Ocorrências", icon: TriangleAlert },
+  { id: "occurrences", label: "Alertas", icon: TriangleAlert },
   { id: "reports", label: "Relatórios", icon: ChartNoAxesCombined },
   { id: "about", label: "Sobre", icon: Info },
   { id: "settings", label: "Configurações", icon: SettingsIcon },
@@ -244,13 +243,8 @@ function Workspace({
       return (
         <>
           <PageHeading
-            title="Visualizador de imagens"
+            title="Fotos da análise"
             description={`${current?.source || analysis.name} · ${analysis.frames.length} capturas · ${date(analysis.frames[0].timestamp, true)}`}
-            action={
-              <Badge tone="lime">
-                <Check size={14} /> INFERÊNCIA REAL
-              </Badge>
-            }
           />
           <Viewer
             key={analysis.id}
@@ -263,31 +257,24 @@ function Workspace({
               )
             }
           />
-          <div className="viewer-caption">
-            <span>
-              <ScanLine size={16} /> Selecione uma caixa para inspecionar a ave.
-            </span>
-            <span>
-              Setas: navegar · Espaço: reproduzir · Arraste após ampliar
-            </span>
-          </div>
           <div className="review-banner neutral">
             <TriangleAlert size={20} />
             <p>
-              As caixas representam acompanhamentos temporários nas fotos. Aves
-              a verificar indicam imobilidade aparente e precisam de verificação
-              humana. As porcentagens indicam a confiança de que há uma ave na
-              marcação.
+              Selecione uma marcação para ver o recorte. Pouca movimentação nas
+              fotos pede uma verificação no galpão; não confirma mortalidade.
             </p>
             <button
               className="text-button"
               onClick={() => navigate("occurrences")}
             >
-              Revisar ocorrências
+              Ver alertas
             </button>
           </div>
         </>
       );
+    if (events.loading) return <Loading text="Carregando alertas…" />;
+    if (events.error)
+      return <ErrorBox message={events.error} retry={events.refresh} />;
     return (
       <Dashboard
         analysis={analysis}
@@ -311,7 +298,7 @@ function Workspace({
           className="brand"
           href="#overview"
           onClick={() => navigate("overview")}
-          aria-label="Poultry Master — Visão geral"
+          aria-label="Poultry Master — Início"
         >
           <div className="brand-icon">
             <Bird size={28} strokeWidth={2.4} />
@@ -323,11 +310,11 @@ function Workspace({
             </span>
           </div>
         </a>
-        <div className="sidebar-kicker">MONITORAMENTO AVÍCOLA</div>
-        <div className="nav-section-label">ESPAÇO DE TRABALHO</div>
         <nav aria-label="Navegação principal">
           {nav
-            .filter((item) => item.id !== "settings")
+            .filter(
+              (item) => !["settings", "reports", "about"].includes(item.id),
+            )
             .map((item) => (
               <button
                 className={`nav-item ${page === item.id ? "selected" : ""}`}
@@ -344,6 +331,28 @@ function Workspace({
                 ) : null}
               </button>
             ))}
+          <details
+            className="nav-more"
+            key={
+              page === "reports" || page === "about" ? "secondary" : "primary"
+            }
+            open={page === "reports" || page === "about"}
+          >
+            <summary>Mais opções</summary>
+            {nav
+              .filter((item) => ["reports", "about"].includes(item.id))
+              .map((item) => (
+                <button
+                  className={`nav-item ${page === item.id ? "selected" : ""}`}
+                  aria-current={page === item.id ? "page" : undefined}
+                  key={item.id}
+                  onClick={() => navigate(item.id)}
+                >
+                  <item.icon size={19} />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+          </details>
         </nav>
         <div className="sidebar-bottom">
           <button
@@ -395,10 +404,6 @@ function Workspace({
             <strong>{nav.find((n) => n.id === page)?.label}</strong>
           </div>
           <div className="topbar-actions">
-            <div className="local-status">
-              <span />
-              {activeJob ? "Processando sequência" : "Ambiente local"}
-            </div>
             <button
               className="icon-btn help-button"
               aria-label="Como usar a plataforma"
@@ -411,32 +416,28 @@ function Workspace({
             </div>
           </div>
         </header>
-        <div className="workspace-bar">
-          <div>
-            <span className="workspace-dot" />
-            <strong>MONITORAMENTO DA GRANJA</strong>
-            <span className="workspace-separator">/</span>
-            <span>Monitoramento por fotos</span>
+        {!["new", "settings", "about", "history", "reports"].includes(page) && (
+          <div className="workspace-bar workspace-simple">
+            <label>
+              <span>Análise selecionada</span>
+              <select
+                aria-label="Selecionar análise"
+                value={selectedId}
+                onChange={(e) => select(e.target.value)}
+              >
+                {analyses.data.length ? (
+                  analyses.data.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {analysisLabel(a.name)} · {date(a.createdAt)}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">Nenhuma análise</option>
+                )}
+              </select>
+            </label>
           </div>
-          <label>
-            <span>ANÁLISE</span>
-            <select
-              aria-label="Selecionar execução"
-              value={selectedId}
-              onChange={(e) => select(e.target.value)}
-            >
-              {analyses.data.length ? (
-                analyses.data.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {analysisLabel(a.name)} · {date(a.createdAt)}
-                  </option>
-                ))
-              ) : (
-                <option value="">Nenhuma análise</option>
-              )}
-            </select>
-          </label>
-        </div>
+        )}
         {activeJob && page !== "new" && (
           <button className="running-banner" onClick={() => navigate("new")}>
             <LoaderCircle size={16} className="spin" />
@@ -493,7 +494,7 @@ function Workspace({
                 <li>
                   Na central de ocorrências, registre a verificação humana.
                 </li>
-                <li>Exporte as métricas e os arquivos na página Relatórios.</li>
+                <li>Em Mais opções → Relatórios, exporte os resultados.</li>
               </ol>
               <div className="review-banner">
                 <TriangleAlert size={20} />

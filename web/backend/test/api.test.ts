@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
@@ -423,6 +423,44 @@ test("rejeita uploads inválidos, parâmetros fora de limite e origens externas"
   const frame = await request(`/analyses/${analysisId}/frames/-1`);
   assert.equal(frame.status, 404);
 });
+test("valida áreas por câmera, persiste após reiniciar e preserva o histórico", async () => {
+  const route = `/analyses/${analysisId}/exclusions`;
+  const save = (value: unknown, authenticated = true) =>
+    request(
+      route,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(value),
+      },
+      authenticated,
+    );
+  const value = { enabled: true, areas: [[0.1, 0.2, 0.3, 0.4]] };
+  assert.equal((await save(value, false)).status, 401);
+  for (const invalid of [
+    { ...value, source: "/other/camera" },
+    { ...value, areas: [[0, 0, 2, 1]] },
+    { ...value, areas: [[0.4, 0.1, 0.2, 0.3]] },
+    { ...value, areas: [[true, 0, 1, 1]] },
+    { ...value, areas: Array(21).fill([0, 0, 1, 1]) },
+  ])
+    assert.equal((await save(invalid)).status, 400);
+  assert.equal((await save(value)).status, 200);
+  await stop();
+  url = "";
+  await start();
+  const profile = await (await request(route)).json();
+  assert.equal(profile.source, path.join(captures, "fixture"));
+  assert.equal(profile.width, 64);
+  assert.equal(profile.height, 48);
+  assert.deepEqual(profile.areas, value.areas);
+  assert.equal(profile.enabled, true);
+  assert.equal(profile.dimensionsMatch, true);
+  const previous = await (await request(`/analyses/${analysisId}`)).json();
+  assert.equal(previous.exclusions, null);
+  assert.equal(previous.frames[1].candidates, 1);
+  assert.equal((await save({ enabled: false, areas: [] })).status, 200);
+});
 test("exporta números verificáveis, aplica período e não exporta diagnósticos inventados", async () => {
   const csv = await (await request("/export")).text();
   assert.match(csv, /deteccoes_acumuladas_roi/);
@@ -669,6 +707,15 @@ test(
       assert.equal(details.summary.frames_with_suppressed_alerts, 2);
       assert.ok(details.frames.every((frame: any) => frame.alertsSuppressed));
       assert.equal(details.summary.candidate_events, 0);
+      assert.equal(details.exclusions, null);
+      assert.equal(
+        (await request(`/analyses/${job.analysis_id}/exclusions`)).status,
+        400,
+      );
+      const snapshot = JSON.parse(
+        readFileSync(path.join(temp, "db", "jobs", `${id}.json`), "utf8"),
+      );
+      assert.ok(Array.isArray(snapshot.detectionExclusions));
       const occurrences = await (
         await request(`/occurrences?analysis=${job.analysis_id}`)
       ).json();
@@ -751,12 +798,181 @@ test(
   },
 );
 
+function recoveryCode() {
+  const output = execFileSync(
+    process.execPath,
+    ["--import", "tsx", "web/backend/src/recover-access.ts"],
+    {
+      cwd: root,
+      env: { ...process.env, POULTRY_WEB_DATA: path.join(temp, "db") },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  assert.ok(output.includes(adminEmail));
+  const code = output.match(/Código de recuperação: ([A-Za-z0-9_-]{32})/)?.[1];
+  assert.ok(code);
+  return code;
+}
+const recoverBody = (code: string, newPassword: string) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ code, newPassword }),
+});
+test("recupera acesso sem login, preserva os dados e rejeita códigos expirados, substituídos e reutilizados", async () => {
+  const database = new DatabaseSync(path.join(temp, "db", "poultry.sqlite"));
+  const snapshot = () =>
+    JSON.stringify({
+      analyses: database.prepare("SELECT * FROM analyses ORDER BY id").all(),
+      occurrences: database
+        .prepare("SELECT * FROM occurrences ORDER BY id")
+        .all(),
+      settings: database.prepare("SELECT * FROM settings ORDER BY key").all(),
+    });
+  const before = snapshot(),
+    oldCookie = sessionCookie,
+    oldPassword = adminPassword;
+  const first = recoveryCode();
+  const stored = database
+    .prepare("SELECT token_hash FROM recovery_codes")
+    .get() as { token_hash: string };
+  assert.equal(stored.token_hash.length, 64);
+  assert.ok(!stored.token_hash.includes(first));
+  assert.equal((await request("/analyses")).status, 200);
+  database
+    .prepare("UPDATE recovery_codes SET expires_at=?")
+    .run(Date.now() - 1);
+  assert.equal(
+    (
+      await request(
+        "/auth/recover",
+        recoverBody(first, "Senha-recuperada-2026!"),
+        false,
+      )
+    ).status,
+    400,
+  );
+  const replaced = recoveryCode(),
+    code = recoveryCode();
+  assert.equal(
+    (
+      await request(
+        "/auth/recover",
+        recoverBody(replaced, "Senha-recuperada-2026!"),
+        false,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await request("/auth/recover", recoverBody(code, "curta"), false)).status,
+    400,
+  );
+  const response = await request(
+    "/auth/recover",
+    recoverBody(code, "Senha-recuperada-2026!"),
+    false,
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.user.email, adminEmail);
+  assert.equal(result.user.password_hash, undefined);
+  sessionCookie = response.headers.get("set-cookie")!.split(";")[0];
+  adminPassword = "Senha-recuperada-2026!";
+  assert.notEqual(sessionCookie, oldCookie);
+  assert.equal(
+    (await request("/analyses", { headers: { Cookie: oldCookie } }, false))
+      .status,
+    401,
+  );
+  assert.equal((await request("/analyses")).status, 200);
+  assert.equal(
+    (
+      await request(
+        "/auth/recover",
+        recoverBody(code, "Outra-senha-recuperada!"),
+        false,
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (await request("/auth/login", authBody(oldPassword))).status,
+    401,
+  );
+  assert.equal((await request("/auth/login", authBody())).status, 200);
+  assert.equal(snapshot(), before);
+  assert.equal(
+    (
+      database.prepare("SELECT count(*) AS n FROM recovery_codes").get() as {
+        n: number;
+      }
+    ).n,
+    0,
+  );
+  database.close();
+});
+test("limita códigos incorretos após reiniciar e permite recuperação mesmo com login bloqueado", async () => {
+  const code = recoveryCode();
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (
+        await request(
+          "/auth/recover",
+          recoverBody("X".repeat(32), "Senha-recuperada-2026!"),
+          false,
+        )
+      ).status,
+      400,
+    );
+  assert.equal(
+    (
+      await request(
+        "/auth/recover",
+        recoverBody(code, "Senha-recuperada-2026!"),
+        false,
+      )
+    ).status,
+    429,
+  );
+  await stop();
+  url = "";
+  await start();
+  assert.equal(
+    (
+      await request(
+        "/auth/recover",
+        recoverBody(code, "Senha-recuperada-2026!"),
+        false,
+      )
+    ).status,
+    429,
+  );
+  const next = recoveryCode();
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (await request("/auth/login", authBody("incorreta"))).status,
+      401,
+    );
+  assert.equal((await request("/auth/login", authBody())).status, 429);
+  const response = await request(
+    "/auth/recover",
+    recoverBody(next, "Senha-recuperada-outra-2026!"),
+    false,
+  );
+  assert.equal(response.status, 200);
+  sessionCookie = response.headers.get("set-cookie")!.split(";")[0];
+  adminPassword = "Senha-recuperada-outra-2026!";
+  assert.equal((await request("/auth/login", authBody())).status, 200);
+});
+
 test("troca a senha com confirmação da atual e revoga as outras sessões", async () => {
   const second = await fetch(url + "/api/auth/login", authBody());
   assert.equal(second.status, 200);
   const secondCookie = second.headers.get("set-cookie")!.split(";")[0];
   const oldCookie = sessionCookie,
     oldPassword = adminPassword;
+  const pendingRecovery = recoveryCode();
   const change = (currentPassword: string, newPassword: string) => ({
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -781,6 +997,16 @@ test("troca a senha com confirmação da atual e revoga as outras sessões", asy
   );
   assert.equal(saved.status, 200);
   adminPassword = "Nova-senha-de-teste-2026!";
+  assert.equal(
+    (
+      await request(
+        "/auth/recover",
+        recoverBody(pendingRecovery, "Senha-nao-autorizada!"),
+        false,
+      )
+    ).status,
+    400,
+  );
   assert.notEqual(sessionCookie, oldCookie);
   for (const cookie of [oldCookie, secondCookie])
     assert.equal(

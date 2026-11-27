@@ -44,6 +44,7 @@ export default function Viewer({
   const [loadedImage, setLoadedImage] = useState("");
   const [annotations, setAnnotations] = useState(true);
   const [labels, setLabels] = useState(false);
+  const [moreOptions, setMoreOptions] = useState(false);
   const [filter, setFilter] = useState("candidates");
   const [playing, setPlaying] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -56,6 +57,7 @@ export default function Viewer({
   const drag = useRef<{ x: number; y: number } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const clipId = useId().replaceAll(":", "");
+  const optionsId = useId();
   const frame = analysis.frames[index] || analysis.frames[0];
   const { width, height } = analysis.dimensions;
 
@@ -148,8 +150,9 @@ export default function Viewer({
       <div className="viewer-top">
         <div className="viewer-title">
           <ScanLine size={18} />
-          <strong>VISÃO DO GALPÃO</strong>
-          <Badge tone="lime">SEQUÊNCIA REAL</Badge>
+          <strong>
+            Foto {index + 1} de {analysis.frames.length}
+          </strong>
         </div>
         <button
           className="icon-btn light"
@@ -171,26 +174,6 @@ export default function Viewer({
             {annotations ? <Eye size={16} /> : <EyeOff size={16} />}
             <span>Marcações</span>
           </button>
-          <button
-            className={`tool ${labels ? "active" : ""}`}
-            title="Números dos registros"
-            aria-label="Exibir identificadores"
-            aria-pressed={labels}
-            onClick={() => setLabels(!labels)}
-          >
-            <Tag size={16} />
-          </button>
-          <button
-            className={`tool ${compare ? "active" : ""}`}
-            aria-pressed={compare}
-            onClick={() => {
-              setCompare(!compare);
-              setAnnotations(true);
-            }}
-          >
-            <Layers2 size={16} />
-            <span>Comparar</span>
-          </button>
         </div>
         <label className="viewer-filter">
           <SlidersHorizontal size={14} />
@@ -204,8 +187,50 @@ export default function Viewer({
             <option value="tracking">Em observação</option>
           </select>
         </label>
+        <button
+          className={`tool ${moreOptions ? "active" : ""}`}
+          aria-expanded={moreOptions}
+          aria-controls={optionsId}
+          onClick={() => setMoreOptions(!moreOptions)}
+        >
+          Mais opções
+        </button>
       </div>
-      <FlockContext value={frame.flockContext} />
+      {moreOptions && (
+        <div id={optionsId} className="viewer-extra-options">
+          <button
+            className={`tool ${labels ? "active" : ""}`}
+            aria-label="Exibir identificadores"
+            aria-pressed={labels}
+            onClick={() => setLabels(!labels)}
+          >
+            <Tag size={16} /> Números das marcações
+          </button>
+          <button
+            className={`tool ${compare ? "active" : ""}`}
+            aria-pressed={compare}
+            onClick={() => {
+              setCompare(!compare);
+              setAnnotations(true);
+            }}
+          >
+            <Layers2 size={16} /> Comparar com original
+          </button>
+          <label className="viewer-speed">
+            Velocidade{" "}
+            <select
+              aria-label="Velocidade de reprodução"
+              value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+            >
+              <option value={1800}>0,5×</option>
+              <option value={900}>1×</option>
+              <option value={450}>2×</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {!compact && <FlockContext value={frame.flockContext} />}
       <div
         className={`viewer-body ${selected && !compact ? "with-inspector" : ""}`}
       >
@@ -385,8 +410,12 @@ export default function Viewer({
           <div className="hud hud-left">
             <span className="hud-square" />
             {time(frame.timestamp)}
-            <span className="hud-divider" />
-            {width} × {height}
+            {moreOptions && (
+              <>
+                <span className="hud-divider" />
+                {width} × {height}
+              </>
+            )}
           </div>
           <div className="hud hud-bottom">
             <span
@@ -402,6 +431,12 @@ export default function Viewer({
             <span className="hud-divider" />
             <span className="legend-square tracking" />
             {number(frame.detections)} aves na área monitorada
+            {moreOptions && !!frame.excludedDetections && (
+              <>
+                <span className="hud-divider" />
+                {number(frame.excludedDetections)} detecções em áreas ignoradas
+              </>
+            )}
           </div>
           {(loading || loadedImage !== frame.imageUrl) && !imageError && (
             <div className="viewer-busy" role="status">
@@ -556,14 +591,16 @@ export default function Viewer({
             {time(analysis.frames.at(-1)!.timestamp)}
           </span>
           <div className="playback-buttons">
-            <button
-              className="icon-btn"
-              aria-label="Primeiro quadro"
-              onClick={() => go(0)}
-              disabled={index === 0}
-            >
-              <SkipBack size={16} />
-            </button>
+            {moreOptions && (
+              <button
+                className="icon-btn"
+                aria-label="Primeiro quadro"
+                onClick={() => go(0)}
+                disabled={index === 0}
+              >
+                <SkipBack size={16} />
+              </button>
+            )}
             <button
               className="icon-btn"
               aria-label="Quadro anterior"
@@ -590,27 +627,20 @@ export default function Viewer({
             >
               <ChevronRight size={18} />
             </button>
-            <button
-              className="icon-btn"
-              aria-label="Último quadro"
-              onClick={() => go(analysis.frames.length - 1)}
-              disabled={index === analysis.frames.length - 1}
-            >
-              <SkipForward size={16} />
-            </button>
+            {moreOptions && (
+              <button
+                className="icon-btn"
+                aria-label="Último quadro"
+                onClick={() => go(analysis.frames.length - 1)}
+                disabled={index === analysis.frames.length - 1}
+              >
+                <SkipForward size={16} />
+              </button>
+            )}
           </div>
           <span className="frame-counter">
             {String(index + 1).padStart(3, "0")}{" "}
             <span>/ {String(analysis.frames.length).padStart(3, "0")}</span>
-            <select
-              aria-label="Velocidade de reprodução"
-              value={speed}
-              onChange={(e) => setSpeed(Number(e.target.value))}
-            >
-              <option value={1800}>0,5×</option>
-              <option value={900}>1×</option>
-              <option value={450}>2×</option>
-            </select>
           </span>
         </div>
       </div>

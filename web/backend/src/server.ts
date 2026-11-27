@@ -32,6 +32,7 @@ import { loadAnalysis, detail, frameImage } from "./results.js";
 import { registerAuth, requireUser } from "./auth.js";
 import { getRestSchedule, restScheduleSchema } from "./alerting.js";
 import { getFlockProfile, flockProfileSchema } from "./flock.js";
+import { getExclusionProfiles, exclusionAreasSchema } from "./exclusions.js";
 import {
   parameters,
   validateImages,
@@ -301,6 +302,54 @@ app.get("/api/settings", (_req, res) =>
     ...pipelineInfo(),
   }),
 );
+function exclusionCamera(req: Request) {
+  const row = analysis(req);
+  const report = loadAnalysis(row).report;
+  if (report.sequence_input.type !== "images_dir")
+    throw Object.assign(
+      new Error(
+        "Use uma análise de uma pasta de capturas para configurar esta câmera.",
+      ),
+      { status: 400 },
+    );
+  const original = frameImage(row, 0);
+  return {
+    source: original
+      ? path.dirname(original)
+      : path.resolve(report.sequence_input.path),
+    ...report.image_dimensions,
+  };
+}
+app.get("/api/analyses/:id/exclusions", (req, res) => {
+  const camera = exclusionCamera(req);
+  const profile = getExclusionProfiles().find(
+    (p) => path.resolve(p.source) === camera.source,
+  );
+  res.json({
+    ...camera,
+    enabled: profile?.enabled || false,
+    areas: profile?.areas || [],
+    dimensionsMatch:
+      !profile ||
+      (profile.width === camera.width && profile.height === camera.height),
+  });
+});
+app.put("/api/analyses/:id/exclusions", (req, res) => {
+  if (isBusy())
+    return res
+      .status(409)
+      .json({ error: "Aguarde a análise terminar antes de alterar as áreas." });
+  const camera = exclusionCamera(req);
+  const value = exclusionAreasSchema.parse(req.body);
+  const profiles = getExclusionProfiles().filter(
+    (p) => path.resolve(p.source) !== camera.source,
+  );
+  if (profiles.length >= 100)
+    return res.status(400).json({ error: "Limite de 100 câmeras atingido." });
+  const profile = { ...camera, ...value };
+  setSetting("detectionExclusions", JSON.stringify([...profiles, profile]));
+  res.json({ ...profile, dimensionsMatch: true });
+});
 app.put("/api/settings", (req, res) => {
   if (isBusy())
     return res.status(409).json({

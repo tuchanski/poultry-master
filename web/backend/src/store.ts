@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import { createHash } from "node:crypto";
+import { ensureRecoveryTable } from "./recovery.js";
 
 export const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -52,6 +53,7 @@ db.exec(`
     created_at TEXT NOT NULL, completed_at TEXT, analysis_id TEXT, error TEXT
   );
 `);
+ensureRecoveryTable(db);
 const occurrenceColumns = new Set(
   (
     db.prepare("PRAGMA table_info(occurrences)").all() as { name: string }[]
@@ -68,6 +70,7 @@ db.prepare(
 ).run();
 
 export interface Frame {
+  excluded_detection_count?: number;
   flock_context?: Record<string, unknown> | null;
   alerts_suppressed?: boolean;
   path: string;
@@ -88,6 +91,7 @@ export interface Track {
   max_stationary_seconds: number;
 }
 export interface Report {
+  detection_exclusions?: import("./exclusions.js").ExclusionProfile | null;
   alert_policy?: {
     rest_schedule: unknown;
     flock_profile?: unknown;

@@ -4047,3 +4047,70 @@ td .text-button {
     display: block;
   }
 }
+.history-selection,
+.history-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.history-selection {
+  margin-bottom: 1.25rem;
+}
+.history-card-actions {
+  padding: 1rem;
+  border-top: 1px solid var(--border);
+}
+.history-selection label,
+.history-card-actions label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.history-selection input,
+.history-card-actions input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+}
+.history-card-main {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.button.danger {
+  background: #b42318;
+  color: #fff;
+  border: 1.5px solid #7a1a12;
+}
+.button.danger:hover {
+  background: #931c13;
+}
+.delete-analysis {
+  color: #a21d14;
+}
+.delete-analysis-name {
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.delete-analysis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+.delete-analysis-list {
+  max-height: 190px;
+  overflow: auto;
+  padding-left: 1.25rem;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+  line-height: 1.7;
+}

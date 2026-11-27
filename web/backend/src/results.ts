@@ -24,6 +24,9 @@ export interface ParsedAnalysis {
   confidence: number | null;
 }
 const cache = new Map<string, ParsedAnalysis>();
+export function forgetAnalysis(id: string) {
+  cache.delete(id);
+}
 
 export function loadAnalysis(row: AnalysisRow): ParsedAnalysis {
   const hit = cache.get(row.id);

@@ -143,7 +143,8 @@ function Workspace({
   }
   function select(id: string) {
     setSelected(id);
-    localStorage.setItem("poultry-analysis", id);
+    if (id) localStorage.setItem("poultry-analysis", id);
+    else localStorage.removeItem("poultry-analysis");
     setInitialFrame(undefined);
   }
   function openAnalysis(id: string) {
@@ -198,6 +199,13 @@ function Workspace({
           analyses={analyses.data}
           onSelect={openAnalysis}
           onSync={analyses.refresh}
+          onDeleted={(ids) => {
+            if (ids.includes(selectedId))
+              select(analyses.data.find((a) => !ids.includes(a.id))?.id || "");
+            analyses.refresh();
+            events.refresh();
+            refreshJobs();
+          }}
           notify={notify}
         />
       );

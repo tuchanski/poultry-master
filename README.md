@@ -126,6 +126,12 @@ aberto em **Ver evolução das fotos**. Em Fotos, **Mais opções** reúne núme
 das marcações, comparação e velocidade de reprodução. As configurações de
 lote, descanso, áreas ignoradas e conta ficam em seções recolhíveis.
 
+No **Histórico**, use **Excluir** em uma análise ou **Selecionar exibidas →
+Excluir selecionadas** para limpar várias de uma vez. A confirmação informa
+quais registros sairão da web. Fotos e arquivos de resultados são preservados;
+as análises excluídas deixam de aparecer nos alertas e relatórios e não voltam
+ao reiniciar o sistema ou importar os resultados locais.
+
 Na página **Nova análise**, selecione um lote local ou envie pelo menos duas
 capturas PNG/JPEG. Para arquivos sem o padrão `screenshot_<timestamp_ms>_<contador>`,
 informe o horário inicial e o intervalo real de captura. Os ajustes

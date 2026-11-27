@@ -15,6 +15,7 @@ import {
   Check,
   Clock3,
   Maximize2,
+  Trash2,
 } from "lucide-react";
 import {
   BarChart,
@@ -48,11 +49,13 @@ export function History({
   analyses,
   onSelect,
   onSync,
+  onDeleted,
   notify,
 }: {
   analyses: Analysis[];
   onSelect: (id: string) => void;
   onSync: () => void;
+  onDeleted: (ids: string[]) => void;
   notify: Notify;
 }) {
   const [search, setSearch] = useState(""),
@@ -60,6 +63,19 @@ export function History({
     [to, setTo] = useState(""),
     [filter, setFilter] = useState("all"),
     [syncing, setSyncing] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pendingDelete, setPendingDelete] = useState<Analysis[]>([]);
+  const [deleting, setDeleting] = useState(false),
+    [deleteError, setDeleteError] = useState("");
+  const deleteRef = useModal(pendingDelete.length > 0, () => {
+    if (!deleting) setPendingDelete([]);
+  });
+  useEffect(() => {
+    const available = new Set(analyses.map((a) => a.id));
+    setSelected(
+      (previous) => new Set([...previous].filter((id) => available.has(id))),
+    );
+  }, [analyses]);
   const filtered = analyses.filter(
     (a) =>
       (analysisLabel(a.name) + " " + a.name)
@@ -87,6 +103,39 @@ export function History({
       notify((e as Error).message, true);
     } finally {
       setSyncing(false);
+    }
+  }
+  function askDelete(items: Analysis[]) {
+    setDeleteError("");
+    setPendingDelete(items);
+  }
+  async function remove() {
+    setDeleting(true);
+    setDeleteError("");
+    const ids = pendingDelete.map((a) => a.id);
+    try {
+      const result =
+        ids.length === 1
+          ? await api<{ deleted: number }>(
+              `/analyses/${encodeURIComponent(ids[0])}`,
+              { method: "DELETE" },
+            )
+          : await api<{ deleted: number }>("/analyses/delete", {
+              method: "POST",
+              body: JSON.stringify({ ids }),
+            });
+      setPendingDelete([]);
+      setSelected(new Set());
+      onDeleted(ids);
+      notify(
+        result.deleted === 1
+          ? "Análise excluída da web."
+          : `${result.deleted} análises excluídas da web.`,
+      );
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    } finally {
+      setDeleting(false);
     }
   }
   return (
@@ -147,47 +196,108 @@ export function History({
         </label>
         <span className="filter-count">{filtered.length} resultados</span>
       </div>
+      {(filtered.length > 0 || selected.size > 0) && (
+        <div className="history-selection">
+          <label>
+            <input
+              type="checkbox"
+              disabled={filtered.length === 0}
+              checked={
+                filtered.length > 0 && filtered.every((a) => selected.has(a.id))
+              }
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setSelected((previous) => {
+                  const next = new Set(previous);
+                  filtered.forEach((a) =>
+                    checked ? next.add(a.id) : next.delete(a.id),
+                  );
+                  return next;
+                });
+              }}
+            />{" "}
+            Selecionar exibidas ({filtered.length})
+          </label>
+          {selected.size > 0 && (
+            <button
+              className="button danger"
+              onClick={() =>
+                askDelete(analyses.filter((a) => selected.has(a.id)))
+              }
+            >
+              <Trash2 size={16} /> Excluir selecionadas ({selected.size})
+            </button>
+          )}
+        </div>
+      )}
       {filtered.length ? (
         <div className="history-grid">
           {filtered.map((a) => (
-            <button
-              className="history-card"
-              key={a.id}
-              onClick={() => onSelect(a.id)}
-            >
-              <div className="history-image">
-                <img
-                  src={`${a.thumbnail}?thumbnail=1`}
-                  alt={`Captura de ${a.source}`}
-                  loading="lazy"
-                />
-                <span className="history-open">
-                  <Maximize2 size={19} />
-                </span>
-              </div>
-              <div className="history-body">
-                <span className="eyebrow">
-                  {a.source} / {a.frames} FOTOS
-                </span>
-                <h2>{analysisLabel(a.name)}</h2>
-                <p className="muted small">{date(a.createdAt, true)}</p>
-                <div className="history-metrics">
-                  <div>
-                    <strong>{number(a.frames)}</strong>
-                    <span>fotos analisadas</span>
-                  </div>
-                  <div>
-                    <strong>{a.pending}</strong>
-                    <span>alertas pendentes</span>
-                  </div>
-                </div>
-                <div className="history-foot">
-                  <span>
-                    Observação de imobilidade: {a.stationaryMinutes} min
+            <article className="history-card" key={a.id}>
+              <button
+                className="history-card-main"
+                onClick={() => onSelect(a.id)}
+                aria-label={`Abrir análise ${analysisLabel(a.name)}`}
+              >
+                <div className="history-image">
+                  <img
+                    src={`${a.thumbnail}?thumbnail=1`}
+                    alt={`Captura de ${a.source}`}
+                    loading="lazy"
+                  />
+                  <span className="history-open">
+                    <Maximize2 size={19} />
                   </span>
                 </div>
+                <div className="history-body">
+                  <span className="eyebrow">
+                    {a.source} / {a.frames} FOTOS
+                  </span>
+                  <h2>{analysisLabel(a.name)}</h2>
+                  <p className="muted small">{date(a.createdAt, true)}</p>
+                  <div className="history-metrics">
+                    <div>
+                      <strong>{number(a.frames)}</strong>
+                      <span>fotos analisadas</span>
+                    </div>
+                    <div>
+                      <strong>{a.pending}</strong>
+                      <span>alertas pendentes</span>
+                    </div>
+                  </div>
+                  <div className="history-foot">
+                    <span>
+                      Observação de imobilidade: {a.stationaryMinutes} min
+                    </span>
+                  </div>
+                </div>
+              </button>
+              <div className="history-card-actions">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(a.id)}
+                    aria-label={`Selecionar análise ${analysisLabel(a.name)}`}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSelected((previous) => {
+                        const next = new Set(previous);
+                        checked ? next.add(a.id) : next.delete(a.id);
+                        return next;
+                      });
+                    }}
+                  />{" "}
+                  Selecionar
+                </label>
+                <button
+                  className="text-button delete-analysis"
+                  aria-label={`Excluir análise ${analysisLabel(a.name)}`}
+                  onClick={() => askDelete([a])}
+                >
+                  <Trash2 size={16} /> Excluir
+                </button>
               </div>
-            </button>
+            </article>
           ))}
         </div>
       ) : (
@@ -201,6 +311,82 @@ export function History({
         Os alertas indicam pouca movimentação e precisam de verificação no
         galpão.
       </p>
+      {pendingDelete.length > 0 && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!deleting) setPendingDelete([]);
+          }}
+        >
+          <section
+            ref={deleteRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-analysis-title"
+            aria-describedby="delete-analysis-description"
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header">
+              <h2 id="delete-analysis-title">
+                {pendingDelete.length === 1
+                  ? "Excluir análise?"
+                  : `Excluir ${pendingDelete.length} análises?`}
+              </h2>
+              <button
+                className="icon-btn"
+                disabled={deleting}
+                aria-label="Cancelar exclusão"
+                onClick={() => setPendingDelete([])}
+              >
+                <X size={19} />
+              </button>
+            </div>
+            <div className="modal-content">
+              {pendingDelete.length === 1 && (
+                <p className="delete-analysis-name">
+                  <strong>{analysisLabel(pendingDelete[0].name)}</strong>
+                </p>
+              )}
+              {pendingDelete.length > 1 && (
+                <ul className="delete-analysis-list">
+                  {pendingDelete.map((item) => (
+                    <li key={item.id}>
+                      {analysisLabel(item.name)} · {date(item.createdAt)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p id="delete-analysis-description">
+                As análises e seus alertas sairão da web e dos relatórios. As
+                fotos e os arquivos de resultados continuarão no computador.
+              </p>
+              <p>
+                As análises excluídas não voltarão ao atualizar a página,
+                reiniciar o sistema ou importar os resultados locais.
+              </p>
+              {deleteError && <ErrorBox message={deleteError} />}
+              <div className="delete-analysis-actions">
+                <button
+                  className="button secondary"
+                  disabled={deleting}
+                  onClick={() => setPendingDelete([])}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="button danger"
+                  disabled={deleting}
+                  onClick={remove}
+                >
+                  <Trash2 size={17} />
+                  {deleting ? "Excluindo…" : "Excluir da web"}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </>
   );
 }

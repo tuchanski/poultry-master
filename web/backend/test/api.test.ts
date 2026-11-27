@@ -6,6 +6,7 @@ import {
   mkdirSync,
   writeFileSync,
   readFileSync,
+  existsSync,
   readdirSync,
   rmSync,
 } from "node:fs";
@@ -1084,4 +1085,204 @@ test("limita tentativas de senha inclusive após reiniciar o servidor", async ()
   database.exec("DELETE FROM login_attempts");
   database.close();
   assert.equal((await request("/auth/login", authBody())).status, 200);
+});
+
+function deletionFixture(id: string) {
+  const directory = path.join(outputs, id);
+  mkdirSync(directory, { recursive: true });
+  const report = JSON.parse(
+    readFileSync(path.join(outputs, "fixture", "report.json"), "utf8"),
+  );
+  report.analysis_id = id;
+  writeFileSync(path.join(directory, "report.json"), JSON.stringify(report));
+  writeFileSync(
+    path.join(directory, "tracks.csv"),
+    readFileSync(path.join(outputs, "fixture", "tracks.csv")),
+  );
+  return directory;
+}
+const deleteBody = (ids: string[]) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ ids }),
+});
+
+test("exclui uma análise da web, protege os arquivos e não reimporta após reinício ou mudança de pasta", async () => {
+  const id = "delete-single-fixture",
+    directory = deletionFixture(id);
+  await request("/analyses/sync", { method: "POST" });
+  assert.equal((await request(`/analyses/${id}`)).status, 200);
+  assert.equal((await request(`/analyses/${id}/frames/1/image`)).status, 200);
+  assert.equal((await request(`/analyses/${id}/frames/1/crop/7`)).status, 200);
+  const events = await (await request(`/occurrences?analysis=${id}`)).json();
+  const eventId = events[0].id;
+  await request(`/occurrences/${eventId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status: "false_positive",
+      note: "Revisão preservada",
+    }),
+  });
+  const before = readFileSync(path.join(directory, "report.json"));
+  const database = new DatabaseSync(path.join(temp, "db", "poultry.sqlite"));
+  database
+    .prepare(
+      "INSERT INTO jobs(id,name,status,stage,created_at,analysis_id) VALUES(?,?,'completed','completed',?,?)",
+    )
+    .run("deleted-analysis-job", "Concluído", new Date().toISOString(), id);
+  database
+    .prepare(
+      "INSERT INTO jobs(id,name,status,stage,created_at) VALUES(?,?,'running','detecting',?)",
+    )
+    .run("unrelated-running-job", "Em andamento", new Date().toISOString());
+  assert.equal(
+    (await request(`/analyses/${id}`, { method: "DELETE" }, false)).status,
+    401,
+  );
+  assert.equal(
+    (
+      await request(`/analyses/${id}`, {
+        method: "DELETE",
+        headers: { Origin: "https://outside.example" },
+      })
+    ).status,
+    403,
+  );
+  const deleted = await request(`/analyses/${id}`, { method: "DELETE" });
+  assert.equal(deleted.status, 200);
+  assert.equal((await deleted.json()).deleted, 1);
+  for (const route of [
+    `/analyses/${id}`,
+    `/analyses/${id}/frames/0`,
+    `/analyses/${id}/frames/1/image`,
+    `/analyses/${id}/frames/1/crop/7`,
+    `/analyses/${id}/export/report`,
+    `/analyses/${id}/export/tracks`,
+  ])
+    assert.equal((await request(route)).status, 404, route);
+  assert.equal(
+    (
+      await request(`/occurrences/${eventId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "confirmed" }),
+      })
+    ).status,
+    404,
+  );
+  assert.deepEqual(
+    await (await request(`/occurrences?analysis=${id}`)).json(),
+    [],
+  );
+  assert.ok(
+    !(await (await request("/analyses")).json()).some((a: any) => a.id === id),
+  );
+  assert.ok(
+    !(await (await request("/occurrences")).json()).some(
+      (a: any) => a.analysis_id === id,
+    ),
+  );
+  assert.ok(
+    !(await (await request("/jobs")).json()).some(
+      (j: any) => j.id === "deleted-analysis-job",
+    ),
+  );
+  assert.equal(
+    (
+      database
+        .prepare("SELECT status FROM jobs WHERE id='unrelated-running-job'")
+        .get() as { status: string }
+    ).status,
+    "running",
+  );
+  database.prepare("DELETE FROM jobs WHERE id='unrelated-running-job'").run();
+  const retained = database
+    .prepare("SELECT status,note FROM occurrences WHERE id=?")
+    .get(eventId) as { status: string; note: string };
+  assert.deepEqual(
+    { ...retained },
+    { status: "false_positive", note: "Revisão preservada" },
+  );
+  assert.ok(
+    (
+      database
+        .prepare("SELECT deleted_at FROM analyses WHERE id=?")
+        .get(id) as { deleted_at: string }
+    ).deleted_at,
+  );
+  database.close();
+  assert.deepEqual(readFileSync(path.join(directory, "report.json")), before);
+  assert.ok(existsSync(path.join(directory, "tracks.csv")));
+  assert.ok(
+    existsSync(
+      path.join(captures, "fixture", "screenshot_1792515544032_1.png"),
+    ),
+  );
+  assert.equal((await request(`/analyses/${analysisId}`)).status, 200);
+  const moved = path.join(outputs, "delete-single-moved");
+  mkdirSync(moved);
+  writeFileSync(path.join(moved, "report.json"), before);
+  const sync = await (
+    await request("/analyses/sync", { method: "POST" })
+  ).json();
+  assert.equal(sync.imported, 0);
+  assert.deepEqual(sync.errors, []);
+  await stop();
+  url = "";
+  await start();
+  assert.equal((await request(`/analyses/${id}`)).status, 404);
+  assert.ok(!(await (await request("/export")).text()).includes(id));
+});
+
+test("exclui várias análises atomicamente e mantém a tela vazia após reiniciar", async () => {
+  const ids = ["delete-bulk-a", "delete-bulk-b"];
+  ids.forEach(deletionFixture);
+  await request("/analyses/sync", { method: "POST" });
+  assert.equal(
+    (await request("/analyses/delete", deleteBody(ids), false)).status,
+    401,
+  );
+  assert.equal((await request("/analyses/delete", deleteBody([]))).status, 400);
+  assert.equal(
+    (await request("/analyses/delete", deleteBody([ids[0], "unknown-id"])))
+      .status,
+    404,
+  );
+  assert.equal((await request(`/analyses/${ids[0]}`)).status, 200);
+  const deleted = await request(
+    "/analyses/delete",
+    deleteBody([...ids, ids[0]]),
+  );
+  assert.equal(deleted.status, 200);
+  assert.equal((await deleted.json()).deleted, 2);
+  assert.equal((await request(`/analyses/${analysisId}`)).status, 200);
+  assert.equal(
+    (await request(`/analyses/${ids[0]}`, { method: "DELETE" })).status,
+    404,
+  );
+  const remaining = await (await request("/analyses")).json();
+  const all = await request(
+    "/analyses/delete",
+    deleteBody(remaining.map((a: any) => a.id)),
+  );
+  assert.equal(all.status, 200);
+  assert.equal((await all.json()).deleted, remaining.length);
+  assert.deepEqual(await (await request("/analyses")).json(), []);
+  assert.deepEqual(await (await request("/occurrences")).json(), []);
+  assert.equal(
+    (await (await request("/export")).text()).trim().split("\n").length,
+    1,
+  );
+  await stop();
+  url = "";
+  await start();
+  const sync = await (
+    await request("/analyses/sync", { method: "POST" })
+  ).json();
+  assert.equal(sync.imported, 0);
+  assert.deepEqual(sync.errors, []);
+  assert.deepEqual(await (await request("/analyses")).json(), []);
+  assert.deepEqual(await (await request("/occurrences")).json(), []);
+  assert.ok(existsSync(path.join(outputs, "fixture", "report.json")));
 });

@@ -25,10 +25,11 @@ import {
   listAnalyses,
   setSetting,
   syncOutputs,
+  deleteAnalyses,
   type AnalysisRow,
   type OccurrenceRow,
 } from "./store.js";
-import { loadAnalysis, detail, frameImage } from "./results.js";
+import { loadAnalysis, detail, frameImage, forgetAnalysis } from "./results.js";
 import { registerAuth, requireUser } from "./auth.js";
 import { getRestSchedule, restScheduleSchema } from "./alerting.js";
 import { getFlockProfile, flockProfileSchema } from "./flock.js";
@@ -139,12 +140,12 @@ function occurrences(id?: string) {
     id
       ? db
           .prepare(
-            "SELECT o.*,a.name AS analysis_name FROM occurrences o JOIN analyses a ON a.id=o.analysis_id WHERE analysis_id=? ORDER BY timestamp DESC",
+            "SELECT o.*,a.name AS analysis_name FROM occurrences o JOIN analyses a ON a.id=o.analysis_id WHERE analysis_id=? AND a.deleted_at IS NULL ORDER BY timestamp DESC",
           )
           .all(id)
       : db
           .prepare(
-            "SELECT o.*,a.name AS analysis_name FROM occurrences o JOIN analyses a ON a.id=o.analysis_id ORDER BY timestamp DESC",
+            "SELECT o.*,a.name AS analysis_name FROM occurrences o JOIN analyses a ON a.id=o.analysis_id WHERE a.deleted_at IS NULL ORDER BY timestamp DESC",
           )
           .all()
   ) as (OccurrenceRow & { analysis_name: string })[];
@@ -193,6 +194,21 @@ function csvCell(value: unknown) {
 
 app.get("/api/analyses", (_req, res) => res.json(listAnalyses()));
 app.post("/api/analyses/sync", (_req, res) => res.json(syncOutputs()));
+app.delete("/api/analyses/:id", (req, res) => {
+  const id = String(req.params.id);
+  const deleted = deleteAnalyses([id]);
+  forgetAnalysis(id);
+  res.json({ deleted });
+});
+app.post("/api/analyses/delete", (req, res) => {
+  const { ids } = z
+    .object({ ids: z.array(z.string().min(1).max(200)).min(1).max(1000) })
+    .strict()
+    .parse(req.body);
+  const deleted = deleteAnalyses(ids);
+  ids.forEach(forgetAnalysis);
+  res.json({ deleted });
+});
 app.get("/api/analyses/:id", (req, res) => res.json(detail(analysis(req))));
 app.get("/api/analyses/:id/frames/:index", (req, res) => {
   const row = analysis(req),
@@ -269,7 +285,9 @@ app.patch("/api/occurrences/:id", (req, res) => {
     })
     .parse(req.body);
   const result = db
-    .prepare("UPDATE occurrences SET status=?,note=?,updated_at=? WHERE id=?")
+    .prepare(
+      "UPDATE occurrences SET status=?,note=?,updated_at=? WHERE id=? AND analysis_id IN (SELECT id FROM analyses WHERE deleted_at IS NULL)",
+    )
     .run(
       value.status,
       value.note,
@@ -394,7 +412,11 @@ app.put("/api/settings", (req, res) => {
 });
 app.get("/api/jobs", (_req, res) =>
   res.json(
-    db.prepare("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 30").all(),
+    db
+      .prepare(
+        "SELECT * FROM jobs WHERE analysis_id IS NULL OR analysis_id IN (SELECT id FROM analyses WHERE deleted_at IS NULL) ORDER BY created_at DESC LIMIT 30",
+      )
+      .all(),
   ),
 );
 app.post("/api/jobs/dataset", (req, res) => {

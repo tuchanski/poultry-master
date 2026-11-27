@@ -98,6 +98,26 @@ análise aparece em Início, Fotos e Alertas. Ele define os resultados usados
 nessas páginas; em Alertas, pode-se alternar entre essa execução e todo o
 histórico. Reanálises do mesmo lote são registros independentes.
 
+### Excluir análises da web
+
+No Histórico, cada análise tem **Excluir**. Para remover várias, marque as
+análises ou use **Selecionar exibidas** e **Excluir selecionadas**. A seleção
+respeita os filtros exibidos; seleções anteriores continuam indicadas no botão.
+O diálogo lista os registros e pede confirmação antes de excluir.
+
+A exclusão é lógica: preenche `analyses.deleted_at`, preservando fotos,
+relatórios, configurações e os registros de revisão no banco. As análises
+excluídas e seus alertas deixam de aparecer na navegação, consultas e
+exportações. Imagens, recortes, relatórios individuais e alterações de revisão
+dessas análises não ficam acessíveis pela API. O cache é invalidado, e os
+trabalhos concluídos associados deixam de aparecer em Análises recentes.
+
+A importação automática e manual respeita a exclusão, inclusive se o mesmo
+relatório mudar de pasta mantendo seu identificador. Reanalisar as capturas
+gera outro resultado, com identificador novo, que pode aparecer normalmente.
+Excluir na web não apaga arquivos do disco nem interrompe trabalhos em execução.
+Não há restauração de análises excluídas pela interface nesta versão.
+
 Os gráficos usam dados das capturas e execuções reais. A evolução por captura
 é amostrada em sequências longas para manter a leitura. O visualizador permite
 acessar todos os quadros. Todos os horários exibidos usam America/Sao_Paulo;

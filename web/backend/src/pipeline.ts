@@ -169,6 +169,8 @@ export function createJob(
         path.join(output, "report.json"),
         config.name,
       );
+      if (!analysisId)
+        throw new Error("O resultado desta análise foi excluído da web.");
       db.prepare(
         "UPDATE jobs SET status='completed',stage='completed',analysis_id=?,completed_at=? WHERE id=?",
       ).run(analysisId, new Date().toISOString(), id);

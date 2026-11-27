@@ -27,7 +27,7 @@ db.exec(`
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS analyses (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, report_path TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL, data TEXT NOT NULL
+    created_at TEXT NOT NULL, data TEXT NOT NULL, deleted_at TEXT
   );
   CREATE TABLE IF NOT EXISTS occurrences (
     id TEXT PRIMARY KEY, analysis_id TEXT NOT NULL REFERENCES analyses(id),
@@ -54,6 +54,12 @@ db.exec(`
   );
 `);
 ensureRecoveryTable(db);
+if (
+  !(db.prepare("PRAGMA table_info(analyses)").all() as { name: string }[]).some(
+    (column) => column.name === "deleted_at",
+  )
+)
+  db.exec("ALTER TABLE analyses ADD COLUMN deleted_at TEXT");
 const occurrenceColumns = new Set(
   (
     db.prepare("PRAGMA table_info(occurrences)").all() as { name: string }[]
@@ -172,8 +178,9 @@ export function datasetRoot() {
   );
 }
 export function getAnalysis(id: string): AnalysisRow | undefined {
-  return db.prepare("SELECT * FROM analyses WHERE id=?").get(id) as
-    AnalysisRow | undefined;
+  return db
+    .prepare("SELECT * FROM analyses WHERE id=? AND deleted_at IS NULL")
+    .get(id) as AnalysisRow | undefined;
 }
 export function getReport(row: AnalysisRow): Report {
   return JSON.parse(readFileSync(row.report_path, "utf8"));
@@ -181,7 +188,9 @@ export function getReport(row: AnalysisRow): Report {
 export function listAnalyses() {
   return (
     db
-      .prepare("SELECT * FROM analyses ORDER BY created_at DESC")
+      .prepare(
+        "SELECT * FROM analyses WHERE deleted_at IS NULL ORDER BY created_at DESC",
+      )
       .all() as AnalysisRow[]
   ).map((row) => ({
     ...JSON.parse(row.data),
@@ -197,7 +206,37 @@ export function listAnalyses() {
     ).count,
   }));
 }
-export function importReport(reportPath: string, customName?: string) {
+export function deleteAnalyses(ids: string[]) {
+  const unique = [...new Set(ids)];
+  const placeholders = unique.map(() => "?").join(",");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const rows = db
+      .prepare(
+        `SELECT id FROM analyses WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+      )
+      .all(...unique);
+    if (rows.length !== unique.length)
+      throw Object.assign(
+        new Error(
+          "Uma das análises não foi encontrada. Atualize o histórico e tente novamente.",
+        ),
+        { status: 404 },
+      );
+    db.prepare(
+      `UPDATE analyses SET deleted_at=? WHERE id IN (${placeholders})`,
+    ).run(new Date().toISOString(), ...unique);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return unique.length;
+}
+export function importReport(
+  reportPath: string,
+  customName?: string,
+): string | null {
   const report: Report = JSON.parse(readFileSync(reportPath, "utf8"));
   if (
     report.schema_version !== 1 ||
@@ -208,8 +247,10 @@ export function importReport(reportPath: string, customName?: string) {
   ) {
     throw new Error("Relatório sequencial incompatível.");
   }
-  const row = getAnalysis(report.analysis_id);
-  if (row) return report.analysis_id;
+  const row = db
+    .prepare("SELECT deleted_at FROM analyses WHERE id=?")
+    .get(report.analysis_id) as { deleted_at: string | null } | undefined;
+  if (row) return row.deleted_at ? null : report.analysis_id;
   const name = customName || path.basename(path.dirname(reportPath));
   const data = {
     frames: report.frames.length,
@@ -225,7 +266,9 @@ export function importReport(reportPath: string, customName?: string) {
   };
   db.exec("BEGIN");
   try {
-    db.prepare("INSERT INTO analyses VALUES(?,?,?,?,?)").run(
+    db.prepare(
+      "INSERT INTO analyses(id,name,report_path,created_at,data) VALUES(?,?,?,?,?)",
+    ).run(
       report.analysis_id,
       name,
       reportPath,
@@ -278,8 +321,7 @@ export function syncOutputs() {
     const file = path.join(outputs, dir.name, "report.json");
     if (!existsSync(file) || known.has(file)) continue;
     try {
-      importReport(file);
-      imported++;
+      if (importReport(file)) imported++;
     } catch (e) {
       errors.push(`${dir.name}: ${(e as Error).message}`);
     }
